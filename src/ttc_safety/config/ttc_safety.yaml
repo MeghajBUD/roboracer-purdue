@@ -1,0 +1,208 @@
+ttc_safety:
+  ros__parameters:
+
+    # ==================================================================
+    # INPUT TOPICS
+    # ==================================================================
+
+    scan_topic: "/scan"                                 # LiDAR used for TTC and physical obstacle distance.
+                                                         # Range: Any valid LaserScan topic.
+                                                         # Tune: Change only if LiDAR topic changes.
+                                                         # Ideal: "/scan".
+
+    odom_topic: "/odom"                                 # Signed longitudinal vehicle velocity.
+                                                         # Positive = forward; negative = reverse.
+                                                         # Range: Any valid Odometry topic.
+                                                         # Ideal: "/odom".
+
+    command_topic: "/ackermann_cmd"                     # Final Ackermann command used to detect reverse intent.
+                                                         # Positive speed = forward.
+                                                         # Negative speed = reverse.
+                                                         # Range: Any valid AckermannDriveStamped topic.
+                                                         # Ideal: "/ackermann_cmd".
+
+    # ==================================================================
+    # OUTPUT TOPICS
+    # ==================================================================
+
+    brake_request_topic: "/safety/brake_request"        # Safety requested deceleration.
+                                                         # Units: m/s^2, NOT amps.
+                                                         # Range: 0.0 upward.
+                                                         # Ideal: "/safety/brake_request".
+
+    ttc_diagnostic_topic: "/ttc/min_ttc"                # Minimum calculated TTC.
+                                                         # Units: seconds.
+                                                         # -1.0 = no valid TTC calculation.
+                                                         # Ideal: "/ttc/min_ttc".
+
+    active_topic: "/ttc/active"                         # TTC latch state.
+                                                         # false = inactive.
+                                                         # true = braking latched.
+                                                         # Ideal: "/ttc/active".
+
+    # ==================================================================
+    # FRONT FIELD OF VIEW
+    # ==================================================================
+
+    front_fov_degrees: 10.0 #30.0                            # Total LiDAR region considered directly ahead.
+                                                         # 30 deg = approximately -15 to +15 degrees.
+                                                         # Lower = fewer side-wall false positives.
+                                                         # Higher = wider obstacle coverage.
+                                                         # Practical range: 20 to 90 degrees.
+                                                         # Current tuned value: 30 degrees.
+                                                         # Ideal NOW: 30 degrees.
+
+    # ==================================================================
+    # TTC ENGAGEMENT / RELEASE
+    # ==================================================================
+
+    ttc_engage_threshold: 0.5 #1.0                          # TTC at which braking becomes active.
+                                                         # Units: seconds.
+                                                         # Lower = later braking.
+                                                         # Higher = earlier braking.
+                                                         # Practical range: 0.30 to 2.00 seconds.
+                                                         # Current value: 1.0 sec.
+                                                         # Ideal NOW: 1.0 sec.
+
+    ttc_release_threshold: 2.0                         # TTC must rise above this before normal release is possible.
+                                                         # Units: seconds.
+                                                         # MUST be greater than engage threshold.
+                                                         # Higher = stronger hysteresis / later release.
+                                                         # Practical range: 1.1 to 4.0 seconds.
+                                                         # Current value: 2.0 seconds.
+                                                         # Ideal NOW: 2.0 seconds.
+
+    # ==================================================================
+    # VEHICLE SPEED
+    # ==================================================================
+
+    minimum_vehicle_speed: 0.60                        # Minimum forward speed for calculating TTC.
+                                                         # Units: m/s.
+                                                         # Falling below this DOES NOT release active braking.
+                                                         # Lower = TTC calculated closer to zero speed.
+                                                         # Higher = avoids low-speed odom noise.
+                                                         # Practical range: 0.05 to 1.0 m/s.
+                                                         # Current value: 0.60 m/s.
+                                                         # Ideal NOW: 0.60 m/s.
+
+    # ==================================================================
+    # LIDAR VALIDITY
+    # ==================================================================
+
+    minimum_valid_range: 0.05                          # LiDAR measurements below this are rejected.
+                                                         # Units: meters.
+                                                         # Lower = accepts closer readings.
+                                                         # Higher = filters more near-field noise.
+                                                         # Practical range: 0.02 to 0.20 m.
+                                                         # Ideal: 0.05 m.
+
+    minimum_dangerous_beams: 3                         # Number of beams required for TTC engagement.
+                                                         # Lower = more sensitive.
+                                                         # Higher = more noise-resistant.
+                                                         # Practical range: 1 to 10.
+                                                         # Ideal: 3.
+
+    # ==================================================================
+    # STOPPING DISTANCES
+    # ==================================================================
+
+    safety_distance: 0.30                              # Desired stopping clearance used in deceleration calculation.
+                                                         # Units: meters.
+                                                         # Lower = allows closer stopping.
+                                                         # Higher = requests stronger braking sooner.
+                                                         # Practical range: 0.15 to 0.80 m.
+                                                         # Current value: 0.30 m.
+
+    hard_stop_distance: 0.15 #0.20                          # Obstacle this close commands maximum emergency braking.
+                                                         # Units: meters.
+                                                         # Lower = triggers closer to obstacle.
+                                                         # Higher = triggers farther away.
+                                                         # Practical range: 0.10 to 0.50 m.
+                                                         # Current value: 0.20 m.
+
+    # ==================================================================
+    # LATCHED RELEASE DISTANCE
+    # ==================================================================
+
+    release_distance: 1.00                             # Obstacle must be farther than this before TTC may release.
+                                                         # Units: meters.
+                                                         # IMPORTANT: this must be comfortably larger than the range where TTC normally engages.
+                                                         # Lower = easier/faster release.
+                                                         # Higher = stronger safety latch.
+                                                         # Practical range: 0.70 to 2.0 m.
+                                                         # Recommended range: 0.80 to 1.50 m.
+                                                         # Ideal starting value now: 1.00 m.
+
+    # ==================================================================
+    # RELEASE DEBOUNCE
+    # ==================================================================
+
+    clear_scans_required: 5                            # Number of consecutive completely-safe scans before release.
+                                                         # Lower = faster release but more sensitive to noise.
+                                                         # Higher = stronger debounce.
+                                                         # Practical range: 3 to 20 scans.
+                                                         # Recommended: 5 to 10.
+                                                         # Ideal starting value: 5.
+
+    # ==================================================================
+    # MINIMUM BRAKE HOLD
+    # ==================================================================
+
+    minimum_brake_hold_time: 0.50                      # Minimum time TTC stays latched after first activation.
+                                                         # Units: seconds.
+                                                         # Prevents instant ACTIVE -> RELEASE cycles.
+                                                         # Lower = quicker possible release.
+                                                         # Higher = stronger minimum stop intervention.
+                                                         # Practical range: 0.20 to 2.0 seconds.
+                                                         # Recommended range: 0.40 to 1.0 sec.
+                                                         # Ideal starting value: 0.50 sec.
+
+    # ==================================================================
+    # BRAKE REQUEST LIMITS
+    # ==================================================================
+
+    minimum_brake_request: 30.0 #10.0 #1.0                         # Minimum desired deceleration while TTC is active.
+                                                         # Units: m/s^2.
+                                                         # Lower = softer holding brake.
+                                                         # Higher = stronger minimum braking.
+                                                         # Practical range: 0.5 to 5.0 m/s^2.
+                                                         # Current value: 1.0.
+
+    maximum_brake_request: 30.0                        # Maximum TTC deceleration request.
+                                                         # Units: m/s^2, NOT amps.
+                                                         # brake_controller converts this into motor current.
+                                                         # Lower = less aggressive emergency braking.
+                                                         # Higher = allows stronger emergency braking.
+                                                         # Actual current remains limited downstream.
+                                                         # Current value: 30.0.
+
+    # ==================================================================
+    # REVERSE ESCAPE
+    # ==================================================================
+
+    enable_reverse_escape: true                        # Allows reverse to deliberately release front TTC.
+                                                         # false = safety remains latched near obstacle.
+                                                         # true = reverse can escape.
+                                                         # Range: false / true.
+                                                         # Ideal: true.
+
+    reverse_escape_speed_threshold: -0.05              # Negative commanded speed required for reverse intent.
+                                                         # Units: m/s.
+                                                         # More negative = harder to trigger.
+                                                         # Closer to zero = more sensitive.
+                                                         # Practical range: -0.02 to -0.50 m/s.
+                                                         # Ideal starting value: -0.05 m/s.
+
+    reverse_escape_max_vehicle_speed: 0.30             # Vehicle must be nearly stopped before reverse releases TTC.
+                                                         # Units: m/s.
+                                                         # Lower = requires more complete stop.
+                                                         # Higher = allows earlier reverse.
+                                                         # Practical range: 0.05 to 0.50 m/s.
+                                                         # Ideal starting value: 0.30 m/s.
+
+    command_timeout: 0.25                              # Maximum age of reverse intent command.
+                                                         # Units: seconds.
+                                                         # Lower = stricter stale-command protection.
+                                                         # Higher = more tolerant of slow command updates.
+                                                         # Practical range: 0.10 to 0.50 seconds.
+                                                         # Ideal: 0.25 seconds.

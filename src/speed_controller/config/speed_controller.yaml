@@ -27,12 +27,11 @@ speed_controller:                                    # Parameters for the reusab
                                                       # Range: Any valid AckermannDriveStamped topic.
                                                       # Ideal: "/drive".
 
-    brake_request_topic: "/brake/request"             # Desired positive deceleration sent to brake_controller.
-                                                      # Units: m/s^2.
-                                                      # This is NOT motor current.
-                                                      # Tune: Normally never change.
-                                                      # Range: Any valid std_msgs/Float64 topic.
-                                                      # Ideal: "/brake/request".
+    brake_request_topic: "/speed/brake_request"          # Normal longitudinal braking request from speed_controller.
+                                                      # Units: positive m/s^2 desired deceleration.
+                                                      # This topic does NOT go directly to brake_controller anymore.
+                                                      # Range: 0.0 to speed_controller maximum_deceleration_request.
+                                                      # Ideal: "/speed/brake_request".
 
     # ==================================================================
     # CONTROL LOOP
@@ -62,7 +61,7 @@ speed_controller:                                    # Parameters for the reusab
     # BRAKE ENGAGEMENT HYSTERESIS
     # ==================================================================
 
-    brake_engage_error: 0.20                        # Amount by which actual speed must exceed requested speed before active braking starts.
+    brake_engage_error: 0.35 #0.20                        # Amount by which actual speed must exceed requested speed before active braking starts.
                                                       # Units: m/s.
                                                       # Example: target=2.0, actual>=2.2 activates braking.
                                                       # Lower = more aggressive/frequent brake intervention.
@@ -71,7 +70,7 @@ speed_controller:                                    # Parameters for the reusab
                                                       # Recommended: 0.10 to 0.30 m/s.
                                                       # Ideal starting value: 0.20 m/s.
 
-    brake_release_error: 0.05                       # Speed excess at which an already-active brake is released.
+    brake_release_error: 0.10 #0.05                       # Speed excess at which an already-active brake is released.
                                                       # Units: m/s.
                                                       # Must normally be LOWER than brake_engage_error.
                                                       # Lower = braking remains active closer to exact target.
