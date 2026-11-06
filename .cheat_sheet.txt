@@ -1,7 +1,7 @@
 Running Slam Took box 
 ros2 launch f1tenth_stack bringup_launch.py
-Get bring up working
 
+Get bring up working
 ros2 launch slam_toolbox online_async_launch.py   slam_params_file:=/home/arc/f1tenth_ws/src/config/slam_params.yaml
 
 

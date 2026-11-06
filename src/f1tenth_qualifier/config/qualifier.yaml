@@ -15,7 +15,7 @@ qualifier_node:
 
     drive_topic: "/drive"                       # Output AckermannDriveStamped command topic. Range: "/drive", "/ackermann_cmd", or your mux input. Ideal: topic with an active subscriber. Change if car does not respond.
 
-    waypoint_file: "/home/arc/f1tenth_ws/waypoints/enriched_waypoints/raceline_2_enriched.csv" # CSV raceline file. Must contain x,y,yaw,curvature,speed. Change when switching tracks/racelines.
+    waypoint_file: "/home/arc/f1tenth_ws/waypoints/enriched_waypoints/io_demo_points_enriched.csv" # CSV raceline file. Must contain x,y,yaw,curvature,speed. Change when switching tracks/racelines.
 
     # Alternative waypoint file example. Keep commented unless needed.
     # waypoint_file: "/home/arc/f1tenth_ws/waypoints/enriched_waypoints/ld_3rd_waypoints_enriched.csv"
@@ -67,7 +67,7 @@ qualifier_node:
 
     steering_limit: 0.75 #0.65 #0.45 #0.35                        # Maximum steering angle command in radians. Range: 0.25-0.45. Ideal: 0.35. Increase if car cannot make tight turns. Decrease if steering is too aggressive or oscillates.
 
-    steering_rate_limit: 0.5 #1.0                    # Max steering change speed in rad/s. Range: 0.8-3.0. Ideal narrow track: 1.0-1.5. Lower if steering snaps left/right. Raise if car reacts too slowly to turns.
+    steering_rate_limit: 1.5 #0.5 #1.0                    # Max steering change speed in rad/s. Range: 0.8-3.0. Ideal narrow track: 1.0-1.5. Lower if steering snaps left/right. Raise if car reacts too slowly to turns.
 
     steering_smoothing_alpha: 0.50 #0.25              # Steering low-pass filter. Range: 0.10-0.70. Ideal: 0.25-0.35. Lower = smoother but slower. Raise if car reacts too slowly. Lower if car wiggles or S-curves.
 
@@ -125,7 +125,7 @@ qualifier_node:
 
     wall_min_distance: 0.45 #0.35                     # Side distance where wall correction begins in meters. Range: 0.15-0.40. Ideal narrow track: 0.20-0.28. Increase if car gets too close to walls. Decrease if wall correction interferes on tight track.
 
-    wall_avoid_gain: 0.50 #0.60                       # Strength of steering push away from walls. Range: 0.0-0.8. Ideal narrow track: 0.10-0.30. Increase if car scrapes walls. Decrease if it wiggles or fights the raceline. 0.0 disables wall steering bias.
+    wall_avoid_gain: 0.8 #0.50 #0.60                       # Strength of steering push away from walls. Range: 0.0-0.8. Ideal narrow track: 0.10-0.30. Increase if car scrapes walls. Decrease if it wiggles or fights the raceline. 0.0 disables wall steering bias.
 
 
     # ============================================================

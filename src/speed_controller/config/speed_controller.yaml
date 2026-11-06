@@ -1,0 +1,133 @@
+speed_controller:                                    # Parameters for the reusable speed_controller node.
+  ros__parameters:                                   # ROS 2 parameters begin here.
+
+    # ==================================================================
+    # INPUT TOPICS
+    # ==================================================================
+
+    drive_request_topic: "/drive_request"            # Desired steering and speed from autonomous driving algorithms.
+                                                      # Message type: AckermannDriveStamped.
+                                                      # Tune: Do not change after the architecture is finalized.
+                                                      # Range: Any valid AckermannDriveStamped ROS topic.
+                                                      # Ideal: "/drive_request".
+
+    odom_topic: "/odom"                               # Actual measured vehicle velocity.
+                                                      # Message type: nav_msgs/Odometry.
+                                                      # Tune: Only if the vehicle velocity source changes.
+                                                      # Range: Any valid Odometry topic.
+                                                      # Ideal for this stack: "/odom".
+
+    # ==================================================================
+    # OUTPUT TOPICS
+    # ==================================================================
+
+    drive_output_topic: "/drive"                     # Navigation Ackermann command sent to ackermann_mux.
+                                                      # Steering from /drive_request passes through here.
+                                                      # Tune: Normally never change.
+                                                      # Range: Any valid AckermannDriveStamped topic.
+                                                      # Ideal: "/drive".
+
+    brake_request_topic: "/brake/request"             # Desired positive deceleration sent to brake_controller.
+                                                      # Units: m/s^2.
+                                                      # This is NOT motor current.
+                                                      # Tune: Normally never change.
+                                                      # Range: Any valid std_msgs/Float64 topic.
+                                                      # Ideal: "/brake/request".
+
+    # ==================================================================
+    # CONTROL LOOP
+    # ==================================================================
+
+    control_rate: 100.0                              # Speed-controller decision frequency.
+                                                      # Lower = slower response, lower CPU usage.
+                                                      # Higher = faster decisions but diminishing benefit.
+                                                      # Practical range: 20.0 to 200.0 Hz.
+                                                      # Recommended: 50.0 to 100.0 Hz.
+                                                      # Ideal starting value: 100.0 Hz.
+
+    # ==================================================================
+    # COMMAND WATCHDOG
+    # ==================================================================
+
+    request_timeout: 0.20                            # Maximum age of an upstream /drive_request command.
+                                                      # When stale, this node stops publishing /drive and releases braking.
+                                                      # This allows ackermann_mux to naturally time the navigation source out.
+                                                      # Lower = quicker removal of failed planner commands.
+                                                      # Higher = more tolerance for low-rate algorithms.
+                                                      # Practical range: 0.05 to 1.0 seconds.
+                                                      # Recommended: 0.10 to 0.30 seconds.
+                                                      # Ideal starting value: 0.20 seconds.
+
+    # ==================================================================
+    # BRAKE ENGAGEMENT HYSTERESIS
+    # ==================================================================
+
+    brake_engage_error: 0.20                        # Amount by which actual speed must exceed requested speed before active braking starts.
+                                                      # Units: m/s.
+                                                      # Example: target=2.0, actual>=2.2 activates braking.
+                                                      # Lower = more aggressive/frequent brake intervention.
+                                                      # Higher = more coasting before active braking.
+                                                      # Practical range: 0.05 to 1.0 m/s.
+                                                      # Recommended: 0.10 to 0.30 m/s.
+                                                      # Ideal starting value: 0.20 m/s.
+
+    brake_release_error: 0.05                       # Speed excess at which an already-active brake is released.
+                                                      # Units: m/s.
+                                                      # Must normally be LOWER than brake_engage_error.
+                                                      # Lower = braking remains active closer to exact target.
+                                                      # Higher = brake releases earlier.
+                                                      # Practical range: 0.0 to 0.20 m/s.
+                                                      # Recommended: 0.03 to 0.10 m/s.
+                                                      # Ideal starting value: 0.05 m/s.
+
+    # ==================================================================
+    # SPEED ERROR -> DECELERATION
+    # ==================================================================
+
+    deceleration_gain: 2.0                          # Converts excess vehicle speed into requested deceleration.
+                                                      # Formula: decel_request = speed_excess × deceleration_gain.
+                                                      # Units approximately: (m/s^2) per (m/s) of speed error.
+                                                      # Example: 1.0 m/s too fast × 2.0 = 2.0 m/s^2 request.
+                                                      # Lower = softer, longer braking.
+                                                      # Higher = more aggressive braking.
+                                                      # Practical range: 0.5 to 5.0.
+                                                      # Recommended initial range: 1.0 to 3.0.
+                                                      # Ideal starting value: 2.0.
+
+    minimum_deceleration_request: 0.50              # Minimum active braking request once brake mode engages.
+                                                      # Prevents tiny ineffective braking commands.
+                                                      # Units: m/s^2.
+                                                      # Lower = gentler initial braking.
+                                                      # Higher = stronger initial brake engagement.
+                                                      # Practical range: 0.1 to 2.0 m/s^2.
+                                                      # Recommended: 0.3 to 0.8 m/s^2.
+                                                      # Ideal starting value: 0.50 m/s^2.
+
+    maximum_deceleration_request: 5.0               # Maximum desired deceleration this speed controller can request.
+                                                      # Brake controller still applies its own downstream limits.
+                                                      # Units: m/s^2.
+                                                      # Lower = softer maximum braking.
+                                                      # Higher = more aggressive requests.
+                                                      # Practical development range: 1.0 to 8.0 m/s^2.
+                                                      # Recommended initial maximum: 5.0 m/s^2.
+                                                      # Ideal starting value: 5.0.
+
+    # ==================================================================
+    # SPEED COMMAND LIMITS
+    # ==================================================================
+
+    minimum_speed: 0.0                              # Minimum accepted forward target speed.
+                                                      # Units: m/s.
+                                                      # Current architecture intentionally blocks reverse through this controller.
+                                                      # Range for current forward-only controller: 0.0 m/s.
+                                                      # Ideal: 0.0.
+
+    maximum_speed: 5.0                              # Maximum target velocity accepted from an upstream planner.
+                                                      # This acts as a software sanity clamp.
+                                                      # Units: m/s.
+                                                      # Lower = globally limits autonomous speed.
+                                                      # Higher = permits faster requested speed.
+                                                      # Practical F1TENTH range depends on track/car, roughly 1.0 to 8.0+ m/s.
+                                                      # Development recommendation: use a conservative value first.
+                                                      # Starting value here: 5.0 m/s.
+                                                      # Final ideal value: set once based on your verified vehicle/track safety envelope.

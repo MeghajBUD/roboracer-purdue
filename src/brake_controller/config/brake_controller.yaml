@@ -1,0 +1,157 @@
+brake_controller:                                   # Parameters belonging to the brake_controller ROS 2 node.
+  ros__parameters:                                  # ROS 2 parameter section.
+
+    # ==================================================================
+    # TOPICS
+    # ==================================================================
+
+    brake_request_topic: "/brake/request"           # Desired vehicle deceleration request coming from speed/TTC controllers.
+                                                     # Units: positive meters per second squared [m/s^2].
+                                                     # Tune: Normally do not change after architecture is finalized.
+                                                     # Range: Any valid std_msgs/Float64 ROS topic.
+                                                     # Ideal: "/brake/request".
+
+    brake_output_topic: "/brake_controller/output"  # Calculated motor braking current sent to motor_arbiter.
+                                                     # Units: positive motor brake amps [A].
+                                                     # Tune: Normally do not change.
+                                                     # Range: Any valid std_msgs/Float64 ROS topic.
+                                                     # Ideal: "/brake_controller/output".
+
+    odom_topic: "/odom"                              # Vehicle odometry used to measure actual speed and deceleration.
+                                                     # Tune: Change only if vehicle velocity is published on another Odometry topic.
+                                                     # Range: Any valid nav_msgs/Odometry ROS topic.
+                                                     # Ideal for our stack: "/odom".
+
+    # ==================================================================
+    # CONTROL RATE
+    # ==================================================================
+
+    control_rate: 100.0                             # Frequency of brake-controller calculations and output.
+                                                     # Lower = slower response and lower CPU usage.
+                                                     # Higher = faster response but increased noise/CPU usage.
+                                                     # Practical range: 20.0 to 200.0 Hz.
+                                                     # Recommended range: 50.0 to 100.0 Hz.
+                                                     # Ideal starting value: 100.0 Hz.
+
+    # ==================================================================
+    # FEEDFORWARD BRAKE CALIBRATION
+    # ==================================================================
+
+    amps_per_mps2: 8.0                              # Initial mapping from requested deceleration to motor brake current.
+                                                     # Formula: current = desired_deceleration × amps_per_mps2.
+                                                     # Lower = softer braking for the same requested deceleration.
+                                                     # Higher = stronger braking for the same request.
+                                                     # Practical initial range: 3.0 to 15.0 A per m/s^2.
+                                                     # Starting value: 8.0 A per m/s^2.
+                                                     # Ideal final value: MUST be measured from this specific car.
+                                                     # This is one of the main parameters we will calibrate once and then leave alone.
+
+    # ==================================================================
+    # MOTOR BRAKE CURRENT LIMITS
+    # ==================================================================
+
+    minimum_brake_current: 0.0                      # Minimum allowed brake-controller output.
+                                                     # Lower bound must remain 0 because our architecture uses positive brake-current magnitude.
+                                                     # Range: 0.0 A only for normal configuration.
+                                                     # Ideal: 0.0 A.
+
+    maximum_brake_current: 30.0                     # Maximum current this controller is currently allowed to request.
+                                                     # This is intentionally LOWER than motor_arbiter's absolute 60 A safety clamp.
+                                                     # Lower = gentler and safer during controller development.
+                                                     # Higher = stronger maximum braking.
+                                                     # Known hardware range: 0.0 to 60.0 A.
+                                                     # Current proven braking value: 30.0 A.
+                                                     # Ideal development value: 30.0 A.
+                                                     # Raise only after controlled stopping tests justify it.
+
+    # ==================================================================
+    # DECELERATION REQUEST LIMIT
+    # ==================================================================
+
+    maximum_deceleration_request: 5.0               # Largest requested deceleration the controller will accept.
+                                                     # Units: m/s^2.
+                                                     # Lower = upstream nodes cannot request extremely aggressive stops.
+                                                     # Higher = allows more aggressive deceleration requests.
+                                                     # Practical range: 1.0 to 10.0 m/s^2 for tuning/testing.
+                                                     # Safe initial development range: 1.0 to 5.0 m/s^2.
+                                                     # Ideal starting value: 5.0 m/s^2.
+                                                     # Actual achievable value will be measured later.
+
+    # ==================================================================
+    # REQUEST WATCHDOG
+    # ==================================================================
+
+    request_timeout: 0.20                           # Maximum time a /brake/request remains valid without another message.
+                                                     # Lower = braking releases faster if upstream controller dies.
+                                                     # Too low = dropped messages can cause unintended brake release.
+                                                     # Higher = stale braking requests remain valid longer.
+                                                     # Practical range: 0.05 to 0.50 seconds.
+                                                     # Recommended range: 0.10 to 0.30 seconds.
+                                                     # Ideal starting value: 0.20 seconds.
+
+    # ==================================================================
+    # CLOSED-LOOP MODE
+    # ==================================================================
+
+    enable_closed_loop: false                       # Enables actual-deceleration feedback from /odom.
+                                                     # false = use feedforward mapping only.
+                                                     # true = feedforward + PI correction.
+                                                     # Range: false or true.
+                                                     # Ideal RIGHT NOW: false while we calibrate the basic car response.
+                                                     # Ideal FINAL: true after feedforward calibration and feedback testing.
+
+    # ==================================================================
+    # CLOSED-LOOP PROPORTIONAL GAIN
+    # ==================================================================
+
+    kp: 2.0                                         # Adds brake amps based on instantaneous deceleration error.
+                                                     # Units approximately A per (m/s^2) of error.
+                                                     # Lower = slower/softer correction.
+                                                     # Higher = more aggressive correction and more chance of oscillation.
+                                                     # Practical tuning range: 0.0 to 10.0.
+                                                     # Safe starting range: 0.5 to 3.0.
+                                                     # Initial value: 2.0.
+                                                     # Ignored while enable_closed_loop=false.
+
+    # ==================================================================
+    # CLOSED-LOOP INTEGRAL GAIN
+    # ==================================================================
+
+    ki: 0.0                                         # Corrects persistent deceleration error over time.
+                                                     # Lower = little/no long-term correction.
+                                                     # Higher = faster bias correction but greater risk of windup/overshoot.
+                                                     # Practical tuning range: 0.0 to 10.0.
+                                                     # Ideal INITIAL value: 0.0.
+                                                     # Add integral only if proportional/feedforward leaves consistent steady error.
+                                                     # Ignored while enable_closed_loop=false.
+
+    integral_limit: 5.0                             # Maximum magnitude allowed for accumulated PI integral error.
+                                                     # Prevents integral windup.
+                                                     # Lower = tighter protection but less integral authority.
+                                                     # Higher = greater correction but more overshoot potential.
+                                                     # Practical range: 0.5 to 20.0.
+                                                     # Recommended starting range: 2.0 to 5.0.
+                                                     # Ideal starting value: 5.0.
+                                                     # Ignored while enable_closed_loop=false.
+
+    # ==================================================================
+    # ODOMETRY DECELERATION FILTER
+    # ==================================================================
+
+    deceleration_filter_alpha: 0.20                 # Low-pass weighting applied to measured deceleration from odometry.
+                                                     # 0.0 = almost no new measurement influence.
+                                                     # 1.0 = completely raw measurement with no smoothing.
+                                                     # Lower = smoother but more delayed.
+                                                     # Higher = faster but noisier.
+                                                     # Valid range: greater than 0.0 through 1.0.
+                                                     # Recommended range: 0.10 to 0.40.
+                                                     # Ideal starting value: 0.20.
+
+    minimum_speed_for_feedback: 0.10                # Below this speed closed-loop deceleration correction is disabled.
+                                                     # Prevents noisy near-zero odometry from affecting braking.
+                                                     # Units: m/s.
+                                                     # Lower = feedback remains active closer to zero speed.
+                                                     # Higher = feedback disables earlier.
+                                                     # Practical range: 0.05 to 0.50 m/s.
+                                                     # Recommended range: 0.10 to 0.20 m/s.
+                                                     # Ideal starting value: 0.10 m/s.
