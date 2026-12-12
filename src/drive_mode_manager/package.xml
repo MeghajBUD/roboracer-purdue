@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>drive_mode_manager</name>
+  <version>0.0.1</version>
+  <description>Exclusive manual and autonomous command selection.</description>
+  <maintainer email="arc@example.com">F1TENTH maintainers</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>ackermann_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

@@ -1,0 +1,156 @@
+joy_safety:
+  ros__parameters:
+
+    # ==========================================================
+    # INPUT TOPICS
+    # ==========================================================
+
+    joy_topic: "/joy"
+    # Raw joystick messages from the PS5 controller.
+    # Type: sensor_msgs/Joy.
+    # Range: Any valid ROS topic.
+    # Ideal: "/joy". Keep unchanged.
+
+    # ==========================================================
+    # OUTPUT TOPICS
+    # ==========================================================
+
+    manual_brake_topic: "/brake/manual/current"
+    # Proportional L2 braking request.
+    # Type: std_msgs/Float64.
+    # Units: Motor braking current [A].
+    # Ideal: Keep unchanged.
+
+    deadman_brake_topic: "/brake/deadman/current"
+    # Emergency braking requested by deadman or handbrake.
+    # Type: std_msgs/Float64.
+    # Units: Motor braking current [A].
+    # Ideal: Keep unchanged.
+
+    drive_permission_topic: "/safety/drive_permitted"
+    # Human permission to allow propulsion.
+    # Type: std_msgs/Bool.
+    # True: Human permits driving.
+    # False: Propulsion must be blocked.
+    # Ideal: Keep unchanged.
+
+    state_topic: "/joy_safety/state"
+    # Diagnostic operating state.
+    # Type: std_msgs/String.
+    # Ideal: Keep unchanged.
+
+    # ==========================================================
+    # PS5 CONTROLLER BUTTON MAPPING
+    # ==========================================================
+
+    deadman_button: 4
+    # L1 button index.
+    # Range: Valid index in /joy buttons array.
+    # Current controller: 4.
+    # Change only if controller mapping changes.
+
+    handbrake_button: 6
+    # Existing emergency handbrake button index.
+    # Range: Valid index in /joy buttons array.
+    # Current controller: 6.
+    # R1 remains reserved for forward/reverse.
+
+    # ==========================================================
+    # PS5 CONTROLLER AXIS MAPPING
+    # ==========================================================
+
+    brake_axis: 3
+    # L2 analog trigger.
+    # Range: Valid index in /joy axes array.
+    # Current controller: 3.
+    # Change only if controller mapping changes.
+
+    throttle_axis: 4
+    # R2 analog accelerator trigger.
+    # Used to check neutral throttle before rearming.
+    # Range: Valid index in /joy axes array.
+    # Current controller: 4.
+
+    # ==========================================================
+    # TRIGGER CALIBRATION
+    # ==========================================================
+
+    trigger_released_value: 1.0
+    # Raw trigger value when completely released.
+    # Range: -1.0 to 1.0.
+    # Current controller mapping: 1.0.
+    # Verify against live /joy readings.
+
+    trigger_pressed_value: -1.0
+    # Raw trigger value when completely pressed.
+    # Range: -1.0 to 1.0.
+    # Current controller mapping: -1.0.
+    # Verify against live /joy readings.
+
+    brake_deadzone: 0.05
+    # Ignore the first 5% of L2 trigger movement.
+    # Lower: More sensitive initial braking.
+    # Higher: Less sensitive initial braking.
+    # Practical range: 0.01-0.15.
+    # Ideal starting value: 0.05.
+
+    throttle_deadzone: 0.05
+    # Defines neutral R2 throttle for rearming.
+    # Lower: Stricter neutral throttle requirement.
+    # Higher: More tolerance of trigger movement.
+    # Practical range: 0.01-0.10.
+    # Ideal starting value: 0.05.
+
+    # ==========================================================
+    # MANUAL BRAKING LIMIT
+    # ==========================================================
+
+    manual_max_brake_current: 30.0
+    # Maximum braking requested at full L2 pressure.
+    # Units: Motor current [A].
+    # Lower: Softer manual braking.
+    # Higher: Stronger braking and possible wheel lock.
+    # Software configuration range: >0.0 to 60.0.
+    # Previously tested braking level: 30.0 A.
+    # Provisional starting value: 30.0.
+    # Actual usable range requires hardware validation.
+
+    # ==========================================================
+    # DEADMAN AND HANDBRAKE CURRENT
+    # ==========================================================
+
+    deadman_brake_current: 30.0
+    # Emergency braking when L1 is released,
+    # handbrake is pressed or joystick messages expire.
+    # Units: Motor current [A].
+    # Lower: Softer emergency stopping response.
+    # Higher: More aggressive braking and traction risk.
+    # Software configuration range: >0.0 to 60.0.
+    # Provisional starting value: 30.0.
+    # Validate stationary behavior and thermal limits.
+
+    # ==========================================================
+    # JOYSTICK WATCHDOG
+    # ==========================================================
+
+    joy_timeout_sec: 0.15
+    # Maximum time without a valid joystick message.
+    # Units: Seconds.
+    # Lower: Faster communication-loss detection.
+    # Higher: Greater tolerance of Bluetooth jitter.
+    # Practical range: 0.05-0.30 seconds.
+    # Ideal starting value: 0.15.
+    # Measure actual message intervals before reducing.
+
+    # ==========================================================
+    # CONTROL FREQUENCY
+    # ==========================================================
+
+    control_rate: 100.0
+    # Safety timer and heartbeat frequency.
+    # Units: Hz.
+    # Lower: Slower watchdog evaluation.
+    # Higher: Additional CPU and ROS message traffic.
+    # Practical range: 50-200 Hz.
+    # Ideal starting value: 100 Hz.
+    # Joystick callbacks can also publish immediately.

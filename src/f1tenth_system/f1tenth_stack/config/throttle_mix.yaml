@@ -1,11 +1,166 @@
 throttle_mix:
   ros__parameters:
-    joy_topic: /joy
-    cmd_topic: /teleop
-    gear_topic: /current_gear
+
+    # ==========================================================
+    # TOPICS
+    # ==========================================================
+
+    joy_topic: "/joy"
+    # Raw PS5 joystick input.
+    # Range: Valid ROS topic name.
+    # Ideal: Keep unchanged.
+
+    cmd_topic: "/teleop"
+    # Manual Ackermann driving request.
+    # Range: Valid ROS topic name.
+    # Ideal: "/teleop" for manual mux operation.
+
+    gear_topic: "/current_gear"
+    # Current forward gear diagnostic.
+    # Range: Valid ROS topic name.
+    # Ideal: Keep unchanged.
+
+    # ==========================================================
+    # GEAR SPEED LIMITS
+    # ==========================================================
 
     gear_max_speeds_mps: [1.5, 3.0, 6.0, 6.30]
-    gear_accel_rates:    [0.06, 0.10, 0.15, 0.20]
+    # Maximum vehicle speed for each forward gear [m/s].
+    # Lower: Easier and safer manual control.
+    # Higher: Faster driving.
+    # Software tuning range: 0.60-6.30 per gear,
+    # subject to actual ERPM and hardware limits.
+    # Baseline: Existing four-gear configuration.
+    # These values are not validated safe testing speeds.
+
+    gear_accel_rates: [0.06, 0.10, 0.15, 0.20]
+    # Speed smoothing coefficient per joystick callback.
+    # Lower: Softer acceleration.
+    # Higher: Faster throttle response.
+    # Valid range: >0.0 to 1.0.
+    # Practical range: 0.02-0.30.
+    # Baseline: Existing acceleration rates.
+
     max_reverse_mps: 1.0
-    brake_strength: 12.0
-    max_steer_rad:  0.28 #0.34
+    # Maximum reverse speed [m/s].
+    # Lower: Slower and easier reverse control.
+    # Higher: More aggressive reverse operation.
+    # Suggested range: 0.60-1.0.
+    # Baseline: 1.0.
+
+    # ==========================================================
+    # STEERING
+    # ==========================================================
+
+    max_steer_rad: 0.28
+    # Maximum manual steering angle [rad].
+    # Lower: Wider turns.
+    # Higher: Tighter turns within physical steering limits.
+    # Suggested tuning range: 0.10-0.34.
+    # Current baseline: 0.28.
+    # Do not exceed mechanically validated steering limits.
+
+    # ==========================================================
+    # MOTOR COMMAND DEADZONE
+    # ==========================================================
+
+    min_moving_speed_mps: 0.60
+    # Minimum nonzero speed command [m/s].
+    # Lower: Finer low-speed control but possible motor clicking.
+    # Higher: More abrupt initial movement.
+    # Suggested calibration range: 0.10-0.80.
+    # Existing baseline: 0.60.
+
+    stop_eps_mps: 0.02
+    # Speed commands below this magnitude become zero [m/s].
+    # Lower: Preserves very small speed commands.
+    # Higher: Larger zero-speed deadband.
+    # Practical range: 0.001-0.10.
+    # Ideal starting value: 0.02.
+
+    # ==========================================================
+    # CONTROLLER AXIS MAPPING
+    # ==========================================================
+
+    steering_axis: 0
+    # Existing throttle_mix steering axis.
+    # Range: Valid index in /joy axes.
+    # Baseline: 0.
+
+    throttle_axis: 4
+    # R2 analog accelerator.
+    # Range: Valid index in /joy axes.
+    # Baseline: 4.
+
+    brake_axis: 3
+    # L2 analog braking trigger.
+    # Range: Valid index in /joy axes.
+    # Baseline: 3.
+    # Used only to inhibit manual propulsion.
+
+    # ==========================================================
+    # CONTROLLER BUTTON MAPPING
+    # ==========================================================
+
+    deadman_button: 4
+    # L1 global deadman.
+    # Range: Valid index in /joy buttons.
+    # Baseline: 4.
+
+    reverse_button: 5
+    # R1 forward/reverse toggle.
+    # Range: Valid index in /joy buttons.
+    # Baseline: 5.
+
+    handbrake_button: 6
+    # Existing emergency handbrake mapping.
+    # Range: Valid index in /joy buttons.
+    # Baseline: 6. Verify physical button.
+
+    gear_up_button: 3
+    # Existing gear increase button.
+    # Range: Valid index in /joy buttons.
+    # Baseline: 3.
+
+    gear_down_button: 1
+    # Existing gear decrease button.
+    # Range: Valid index in /joy buttons.
+    # Baseline: 1.
+
+    # ==========================================================
+    # TRIGGER DEADZONES
+    # ==========================================================
+
+    throttle_deadzone: 0.05
+    # Ignore initial 5% of R2 trigger movement.
+    # Lower: More sensitive throttle.
+    # Higher: Larger neutral region.
+    # Practical range: 0.01-0.15.
+    # Ideal starting value: 0.05.
+
+    brake_deadzone: 0.05
+    # Minimum L2 pressure before inhibiting propulsion.
+    # Lower: Earlier propulsion inhibition.
+    # Higher: Later propulsion inhibition.
+    # Practical range: 0.01-0.15.
+    # Ideal: Match joy_safety brake_deadzone.
+
+    # ==========================================================
+    # JOYSTICK WATCHDOG
+    # ==========================================================
+
+    joy_timeout_sec: 0.15
+    # Maximum joystick message age [seconds].
+    # Lower: Faster disconnect detection.
+    # Higher: More tolerance of Bluetooth delays.
+    # Practical range: 0.05-0.30.
+    # Provisional baseline: 0.15.
+
+    stop_publish_hz: 30.0
+    # Frequency of zero-speed commands during joystick failure.
+    # Lower: Less CPU and ROS traffic.
+    # Higher: More frequent stop requests.
+    # Practical range: 20-100 Hz.
+    # Ideal starting value: 30.0.
+    # Active emergency braking is supervised separately
+    # by joy_safety and motor_arbiter at 100 Hz.

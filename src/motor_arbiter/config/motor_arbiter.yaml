@@ -1,80 +1,125 @@
-motor_arbiter:                                      # ROS 2 node name that receives these parameters.
-  ros__parameters:                                  # Start of ROS 2 parameter configuration.
+motor_arbiter:
+  ros__parameters:
 
-    # ==================================================================
+    # ==========================================================
     # INPUT TOPICS
-    # ==================================================================
+    # ==========================================================
 
-    raw_speed_topic: "/commands/motor/speed_raw"    # ERPM command produced by ackermann_to_vesc before it reaches the VESC.
-                                                     # Tune: Normally NEVER change after architecture is finalized.
-                                                     # Range: Any valid std_msgs/Float64 ROS 2 topic.
-                                                     # Lowest/Highest: N/A because this is a topic name, not a numeric value.
-                                                     # Ideal: "/commands/motor/speed_raw".
+    raw_speed_topic: "/commands/motor/speed_raw"
+    # Raw propulsion request [ERPM].
+    # Type: Float64. Range: Valid ROS topic. Keep unchanged.
 
-    brake_input_topic: "/brake_controller/output"   # Motor brake-current request calculated by brake_controller.
-                                                     # Tune: Normally NEVER change once architecture is finalized.
-                                                     # Range: Any valid std_msgs/Float64 ROS 2 topic.
-                                                     # Lowest/Highest: N/A because this is a topic name.
-                                                     # Ideal: "/brake_controller/output".
+    brake_input_topic: "/brake/selected_current"
+    # Selected motor brake current [A].
+    # Type: Float64. Range: Valid ROS topic. Keep unchanged.
 
-    # ==================================================================
-    # VESC OUTPUT TOPICS
-    # ==================================================================
+    brake_health_topic: "/safety/brake_arbiter_healthy"
+    # Brake request arbiter health heartbeat.
+    # Type: Bool. Range: Valid ROS topic. Keep unchanged.
 
-    motor_speed_topic: "/commands/motor/speed"      # Final ERPM topic subscribed to by vesc_driver_node.
-                                                     # Tune: Do NOT change unless the VESC driver topic changes.
-                                                     # Range: Any valid std_msgs/Float64 ROS 2 topic.
-                                                     # Lowest/Highest: N/A because this is a topic name.
-                                                     # Ideal: "/commands/motor/speed".
+    drive_permission_topic: "/safety/drive_permitted"
+    # Human deadman permission.
+    # Type: Bool. Range: Valid ROS topic. Keep unchanged.
 
-    motor_brake_topic: "/commands/motor/brake"      # Final VESC motor braking-current command topic.
-                                                     # Tune: Do NOT change unless the VESC driver topic changes.
-                                                     # Range: Any valid std_msgs/Float64 ROS 2 topic.
-                                                     # Lowest/Highest: N/A because this is a topic name.
-                                                     # Ideal: "/commands/motor/brake".
+    # ==========================================================
+    # OUTPUT TOPICS
+    # ==========================================================
 
-    # ==================================================================
-    # CONTROL LOOP
-    # ==================================================================
+    motor_speed_topic: "/commands/motor/speed"
+    # Final VESC propulsion command [ERPM].
+    # Type: Float64. Keep unchanged.
 
-    control_rate: 100.0                             # Frequency at which the arbiter evaluates SPEED vs BRAKE mode.
-                                                     # Lower value = slower command response but lower CPU load.
-                                                     # Higher value = faster response but unnecessary values waste CPU.
-                                                     # Practical range: 20.0 to 200.0 Hz.
-                                                     # Recommended range: 50.0 to 100.0 Hz.
-                                                     # Ideal for our car: 100.0 Hz.
+    motor_brake_topic: "/commands/motor/brake"
+    # Final VESC braking command [A].
+    # Type: Float64. Keep unchanged.
 
-    # ==================================================================
-    # BRAKE WATCHDOG
-    # ==================================================================
+    state_topic: "/motor_arbiter/state"
+    # Operating state diagnostic.
+    # Type: String. Keep unchanged.
 
-    brake_command_timeout: 0.10                     # Maximum age of a brake-controller command before it is considered stale.
-                                                     # Lower = faster recovery if brake_controller crashes.
-                                                     # Too low = dropped messages may unintentionally release braking.
-                                                     # Higher = old braking commands remain active longer.
-                                                     # Practical range: 0.05 to 0.50 seconds.
-                                                     # Recommended range: 0.08 to 0.20 seconds.
-                                                     # Ideal starting value: 0.10 seconds at 50-100 Hz brake-controller rate.
+    fault_topic: "/motor_arbiter/fault"
+    # Latched fault reason.
+    # Type: String. Keep unchanged.
 
-    brake_activation_threshold: 0.10                # Minimum requested brake current required to enter BRAKE mode.
-                                                     # Prevents floating-point noise around zero from activating the brake.
-                                                     # Lower = more sensitive to tiny brake commands.
-                                                     # Higher = very light requested braking may be ignored.
-                                                     # Practical range: 0.01 to 1.00 A.
-                                                     # Recommended range: 0.05 to 0.50 A.
-                                                     # Ideal starting value: 0.10 A.
+    # ==========================================================
+    # CONTROL RATE
+    # ==========================================================
 
-    # ==================================================================
-    # HARD MOTOR BRAKE LIMIT
-    # ==================================================================
+    control_rate: 100.0
+    # Arbitration frequency [Hz].
+    # Lower: Slower response. Higher: More CPU usage.
+    # Practical range: 20-200 Hz. Ideal: 100 Hz.
 
-    max_brake_current: 60.0                         # Absolute software clamp for VESC MOTOR braking current.
-                                                     # This is NOT the battery regenerative-current limit.
-                                                     # Lower = limits maximum available braking torque.
-                                                     # Higher = permits stronger braking only if VESC/motor/traction can safely support it.
-                                                     # Current known range for our car: 0.0 to 60.0 A.
-                                                     # Current tested braking level: approximately 30.0 A.
-                                                     # Configured motor-brake maximum: 60.0 A.
-                                                     # Ideal safety clamp right now: 60.0 A.
-                                                     # NOTE: Normal controllers should NOT automatically request 60 A.
-                                                     # NOTE: Battery regen remains separately limited by VESC configuration, currently around -3 A.
+    # ==========================================================
+    # WATCHDOGS
+    # ==========================================================
+
+    speed_command_timeout: 0.15
+    # Maximum raw speed message age [s].
+    # Lower: Faster fault detection.
+    # Higher: Greater communication jitter tolerance.
+    # Practical range: 0.05-0.30. Baseline: 0.15.
+
+    brake_command_timeout: 0.10
+    # Maximum selected brake command age [s].
+    # Lower: Faster detection of missing braking requests.
+    # Practical range: 0.05-0.30. Baseline: 0.10.
+
+    brake_health_timeout: 0.10
+    # Maximum brake system health heartbeat age [s].
+    # Lower: Faster failure detection.
+    # Practical range: 0.05-0.30. Baseline: 0.10.
+
+    drive_permission_timeout: 0.15
+    # Maximum age of human drive permission [s].
+    # Lower: Faster response to missing permission.
+    # Practical range: 0.05-0.30. Baseline: 0.15.
+
+    # ==========================================================
+    # BRAKING CURRENT LIMITS
+    # ==========================================================
+
+    max_brake_current: 60.0
+    # Global software current ceiling [A].
+    # Configurable range: >0.0 to 60.0.
+    # Architectural ceiling: 60.0.
+    # Actual usable current requires hardware validation.
+
+    fault_brake_current: 30.0
+    # Independent stopping current during a fault [A].
+    # Lower: Softer braking. Higher: Stronger braking.
+    # Range: >0.0 to max_brake_current.
+    # Provisional tested-current baseline: 30.0.
+
+    disarmed_brake_current: 30.0
+    # Requested braking current while propulsion is disarmed [A].
+    # Range: >0.0 to max_brake_current.
+    # Provisional baseline: 30.0.
+    # Stationary thermal behavior must be verified.
+
+    brake_activation_threshold: 0.10
+    # Minimum current above which braking overrides propulsion [A].
+    # Lower: More sensitive to small current requests.
+    # Practical range: 0.0-0.50. Baseline: 0.10.
+
+    # ==========================================================
+    # ARMING PARAMETERS
+    # ==========================================================
+
+    neutral_speed_erpm: 1.0
+    # Maximum absolute raw motor command considered neutral [ERPM].
+    # Lower: Stricter neutral requirement.
+    # Practical range: 0.0-5.0. Ideal: 1.0.
+
+    arm_request_timeout: 0.30
+    # Maximum duration of a deliberate arming attempt [s].
+    # Lower: Faster rejection if conditions are not satisfied.
+    # Higher: More tolerance of message synchronization delays.
+    # Practical range: 0.10-0.50. Baseline: 0.30.
+
+    arm_settle_time: 0.05
+    # Time neutral speed and released brakes must remain valid [s].
+    # Lower: Faster arming.
+    # Higher: More conservative arming.
+    # Practical range: 0.02-0.10. Baseline: 0.05.
+    # Must remain below arm_request_timeout.

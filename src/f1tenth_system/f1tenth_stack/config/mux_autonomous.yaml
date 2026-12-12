@@ -1,0 +1,18 @@
+ackermann_mux:
+  ros__parameters:
+
+    # ==========================================================
+    # AUTONOMOUS DRIVING SOURCES
+    # ==========================================================
+
+    topics:
+
+      safety:
+        topic: safety/drive  # Legacy zero-speed safety override.
+        timeout: 0.2        # Seconds. Range: 0.1-0.5. Baseline: 0.2.
+        priority: 1000      # Highest priority. Keep unchanged.
+
+      navigation:
+        topic: drive        # Autonomous racing command topic.
+        timeout: 0.2       # Seconds. Range: 0.1-0.5. Baseline: 0.2.
+        priority: 10       # Autonomous driving priority. Keep unchanged.

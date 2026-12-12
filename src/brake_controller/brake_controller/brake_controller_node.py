@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 
 import math
+import time
 from collections import deque
 
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 
 from std_msgs.msg import Float64
@@ -408,7 +410,10 @@ class BrakeController(Node):
 
         self.integral_error = 0.0
 
-        self.last_control_time = self.get_clock().now()
+        self.last_control_time = None
+        self.max_timer_interval = 0.0
+        self.next_timing_log = 0.0
+        self.steady_clock = Clock(clock_type=ClockType.STEADY_TIME)
 
         # ================================================================
         # SUBSCRIBERS
@@ -452,7 +457,8 @@ class BrakeController(Node):
 
         self.control_timer = self.create_timer(
             period,
-            self.control_loop
+            self.control_loop,
+            clock=self.steady_clock
         )
 
         # ================================================================
@@ -544,9 +550,7 @@ class BrakeController(Node):
 
         self.requested_deceleration = requested
 
-        self.last_request_time = (
-            self.get_clock().now()
-        )
+        self.last_request_time = time.monotonic()
 
     # ====================================================================
     # ODOMETRY CALLBACK
@@ -601,13 +605,7 @@ class BrakeController(Node):
         # CURRENT TIME
         # ================================================================
 
-        now_ros = self.get_clock().now()
-
-        now_seconds = (
-            now_ros.nanoseconds
-            /
-            1e9
-        )
+        now_seconds = time.monotonic()
 
         # ================================================================
         # ADD CURRENT SAMPLE
@@ -768,19 +766,8 @@ class BrakeController(Node):
         if self.last_request_time is None:
             return False
 
-        now = self.get_clock().now()
-
-        age = (
-            now
-            -
-            self.last_request_time
-        ).nanoseconds / 1e9
-
-        return (
-            age
-            <=
-            self.request_timeout
-        )
+        age = time.monotonic() - self.last_request_time
+        return 0.0 <= age <= self.request_timeout
 
     # ====================================================================
     # BRAKE CURRENT CLAMP
@@ -833,15 +820,24 @@ class BrakeController(Node):
         self
     ):
 
-        now = self.get_clock().now()
-
-        dt = (
-            now
-            -
-            self.last_control_time
-        ).nanoseconds / 1e9
-
+        now = time.monotonic()
+        dt = 1.0 / self.control_rate
+        if self.last_control_time is not None:
+            dt = now - self.last_control_time
+            self.max_timer_interval = max(self.max_timer_interval, dt)
         self.last_control_time = now
+
+        self.publish_control_output(dt)
+
+        # Report substantial scheduling gaps after sending the heartbeat.
+        if dt > 5.0 / self.control_rate and now >= self.next_timing_log:
+            self.next_timing_log = now + 2.0
+            self.get_logger().warning(
+                f'Brake controller timer interval={dt:.6f}s, '
+                f'max_timer_interval={self.max_timer_interval:.6f}s'
+            )
+
+    def publish_control_output(self, dt):
 
         # ================================================================
         # PUBLISH DIAGNOSTIC EVERY CONTROL CYCLE

@@ -1,23 +1,49 @@
+#!/usr/bin/env python3
+
+import os
+
+from ament_index_python.packages import (
+    get_package_share_directory
+)
+
 from launch import LaunchDescription
 from launch_ros.actions import Node
-from ament_index_python.packages import get_package_share_directory
-import os
 
 
 def generate_launch_description():
-    package_name = 'follow_the_gap'
+
+    package_share = get_package_share_directory(
+        'follow_the_gap'
+    )
+
     config_file = os.path.join(
-        get_package_share_directory(package_name),
+
+        package_share,
+
         'config',
-        'follow_the_gap_params.yaml'
+
+        'follow_the_gap.yaml'
+    )
+
+    follow_the_gap_node = Node(
+
+        package='follow_the_gap',
+
+        executable='follow_the_gap_node',
+
+        name='follow_the_gap',
+
+        output='screen',
+
+        parameters=[
+
+            config_file
+
+        ]
     )
 
     return LaunchDescription([
-        Node(
-            package=package_name,
-            executable='follow_the_gap',
-            name='follow_the_gap',
-            output='screen',
-            parameters=[config_file]
-        )
+
+        follow_the_gap_node
+
     ])

@@ -1,0 +1,47 @@
+ttc_safety:
+  ros__parameters:
+    # Available via the explicit isolated, hardware-disabled simulation launch.
+    # All numbers below are fixtures, not approved physical calibration.
+    stopping_guard_profile: simulation
+
+    # Stopping model, SI units. Positive latency/deceleration; nonnegative
+    # acceleration and margin. Increasing latency, acceleration, or margin
+    # increases the guard; reducing assumed braking deceleration also does.
+    reaction_latency_s: 0.15
+    conservative_deceleration_mps2: 2.5
+    reaction_acceleration_mps2: 1.0
+    stopping_margin_m: 0.10
+    # Positive arclength in metres for stationary/creep clearance.
+    minimum_forward_clearance_m: 0.20
+
+    # Rear-axle reference frame, metres, x forward and y left.
+    # Width, overhangs, and wheelbase are positive; the scanner must be
+    # inside the footprint. Increasing dimensions increases the sweep.
+    vehicle_width_m: 0.30
+    lidar_to_front_bumper_m: 0.15
+    rear_overhang_m: 0.10
+    lidar_x_m: 0.27
+    lidar_y_m: 0.0
+    lidar_yaw_rad: 0.0
+    wheelbase_m: 0.254
+
+    # Servo conversion and steering envelope. Center in [0,1], gain in
+    # normalized servo units/rad and nonzero. Steering bounds and uncertainty
+    # are in radians; their sum must be below pi/2. A larger uncertainty
+    # widens the sweep including actuator response between echo and request.
+    servo_center: 0.495
+    servo_per_steering_rad: -1.2135
+    maximum_steering_rad: 0.28
+    steering_uncertainty_rad: 0.005
+
+    # Geometry padding and discretization, metres. Padding is nonnegative.
+    # Step must be positive and at most 0.25 m; smaller steps reduce sampling
+    # inflation and increase computation. Horizon/step is bounded at startup.
+    footprint_padding_m: 0.01
+    sweep_step_m: 0.08
+    # Positive m/s; requests or measurements above this envelope fail closed.
+    # This bounds the planned input speed; reaction acceleration is added on top.
+    maximum_simulated_speed_mps: 4.7
+    # Positive scan angular increments up to this limit, radians (max 2 degrees).
+    # Larger gaps make coverage unavailable. A full ring is bounded to 4096 bins.
+    maximum_beam_step_rad: 0.0101

@@ -1,396 +1,893 @@
 #!/usr/bin/env python3
 
 import math
+import time
 
 import rclpy
+
 from rclpy.node import Node
+from rclpy.clock import Clock, ClockType
+
+from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Joy
 from ackermann_msgs.msg import AckermannDriveStamped
-from std_msgs.msg import Int32
+from std_msgs.msg import Bool, Int32, UInt64, UInt64MultiArray
 
 
 class ThrottleMix(Node):
 
+    """
+    F1TENTH manual propulsion and steering controller.
+
+    Responsibilities:
+        - Manual throttle control.
+        - Steering.
+        - Four forward gears.
+        - Forward/reverse selection.
+        - Throttle smoothing.
+        - Minimum moving speed.
+        - Manual propulsion inhibition.
+
+    Active braking is handled independently by joy_safety,
+    brake_request_arbiter and motor_arbiter.
+
+    This node does not directly publish VESC brake commands.
+    """
+
     def __init__(self):
+
         super().__init__('throttle_mix')
 
-        # =============================
-        #           PARAMETERS
-        # =============================
+        # ============================================================
+        # PARAMETERS - TOPICS
+        # ============================================================
 
-        # Topics
-        self.declare_parameter('joy_topic', '/joy')
+        defaults = {
 
-        # IMPORTANT:
-        # In mux mode, this should be overridden to /teleop in your YAML/launch file.
-        # Example:
-        # throttle_mix:
-        #   ros__parameters:
-        #     cmd_topic: /teleop
-        self.declare_parameter('cmd_topic', '/ackermann_cmd')
+            'joy_topic': '/joy',
+            'cmd_topic': '/teleop',
+            'gear_topic': '/current_gear',
+            'require_manual_enable': False,
+            'manual_enable_timeout': 0.15,
+            'allow_reverse': True,
+            'direction_odom_timeout': 0.20,
+            'direction_standstill_mps': 0.05,
 
-        self.declare_parameter('gear_topic', '/current_gear')
+            # ========================================================
+            # STEERING
+            # ========================================================
 
-        # Steering
-        self.declare_parameter('max_steer_rad', 0.34)
+            'max_steer_rad': 0.28,
 
-        # Gear limits (m/s)
-        # Gear 4 default = 6.32 m/s (safe for 23250 ERPM @ 3680 gain)
-        self.declare_parameter('gear_max_speeds_mps', [1.5, 3.0, 6.0, 6.32])
-        self.declare_parameter('gear_accel_rates', [0.06, 0.10, 0.15, 0.20])
+            # ========================================================
+            # GEARS
+            # ========================================================
 
-        # Low-speed command deadband
-        # Your car clicks / does not reliably move below about 0.6 m/s.
-        # This prevents publishing weak nonzero speeds like 0.2, 0.3, 0.4.
-        self.declare_parameter('min_moving_speed_mps', 0.60)
-        self.declare_parameter('stop_eps_mps', 0.02)
+            'gear_max_speeds_mps': [
+                1.5, 3.0, 6.0, 6.30
+            ],
 
-        # Reverse & braking
-        self.declare_parameter('max_reverse_mps', 1.0)
-        self.declare_parameter('brake_strength', 12.0)
+            'gear_accel_rates': [
+                0.06, 0.10, 0.15, 0.20
+            ],
 
-        # Deadman / joystick watchdog safety
-        self.declare_parameter('joy_timeout_sec', 0.25)
-        self.declare_parameter('stop_publish_hz', 30.0)
+            'max_reverse_mps': 1.0,
 
-        # How many stop messages to send after deadman release
-        # before going silent and letting ackermann_mux timeout /teleop.
-        self.declare_parameter('stop_publish_cycles', 3)
+            # ========================================================
+            # MOTOR DEADZONE
+            # ========================================================
 
-        # =============================
-        #         LOAD PARAMETERS
-        # =============================
+            'min_moving_speed_mps': 0.60,
 
-        self.joy_topic = self.get_parameter('joy_topic').value
-        self.cmd_topic = self.get_parameter('cmd_topic').value
-        self.gear_topic = self.get_parameter('gear_topic').value
+            'stop_eps_mps': 0.02,
 
-        self.max_steer = float(self.get_parameter('max_steer_rad').value)
+            # ========================================================
+            # CONTROLLER MAPPING
+            # ========================================================
 
-        self.gear_max_speeds = list(self.get_parameter('gear_max_speeds_mps').value)
-        self.gear_accel_rates = list(self.get_parameter('gear_accel_rates').value)
+            'steering_axis': 0,
 
-        self.min_moving_speed = float(self.get_parameter('min_moving_speed_mps').value)
-        self.stop_eps = float(self.get_parameter('stop_eps_mps').value)
+            'throttle_axis': 4,
 
-        self.max_reverse = float(self.get_parameter('max_reverse_mps').value)
-        self.brake_strength = float(self.get_parameter('brake_strength').value)
+            'brake_axis': 3,
 
-        self.joy_timeout_sec = float(self.get_parameter('joy_timeout_sec').value)
-        self.stop_publish_hz = float(self.get_parameter('stop_publish_hz').value)
-        self.stop_publish_cycles = int(self.get_parameter('stop_publish_cycles').value)
+            'deadman_button': 4,
 
-        if len(self.gear_max_speeds) != len(self.gear_accel_rates):
-            raise RuntimeError(
-                "gear_max_speeds_mps and gear_accel_rates must be same length"
+            'reverse_button': 5,
+
+            'handbrake_button': 6,
+
+            'gear_up_button': 3,
+
+            'gear_down_button': 1,
+
+            # ========================================================
+            # TRIGGER DEADZONES
+            # ========================================================
+
+            'throttle_deadzone': 0.05,
+
+            'brake_deadzone': 0.05,
+
+            # ========================================================
+            # WATCHDOG
+            # ========================================================
+
+            'joy_timeout_sec': 0.15,
+
+            'stop_publish_hz': 30.0,
+
+        }
+
+        for name, default in defaults.items():
+
+            self.declare_parameter(name, default)
+
+            setattr(
+                self,
+                name,
+                self.get_parameter(name).value
             )
 
-        self.num_gears = len(self.gear_max_speeds)
+        # ============================================================
+        # PARAMETER VALIDATION
+        # ============================================================
 
-        # =============================
-        #            STATE
-        # =============================
+        if len(self.gear_max_speeds_mps) == 0:
 
-        self.drive_mode = "DRIVE"
+            raise ValueError('At least one gear is required')
 
-        self.prev_shift = 0
-        self.prev_gear_up = 0
-        self.prev_gear_down = 0
+        if len(self.gear_max_speeds_mps) != len(
+            self.gear_accel_rates
+        ):
 
-        self.current_gear = 0   # 0-based index; Gear 1 = 0
+            raise ValueError(
+                'Gear speeds and acceleration rates '
+                'must have equal lengths'
+            )
+
+        for speed in self.gear_max_speeds_mps:
+
+            if not math.isfinite(speed) or speed <= 0.0:
+
+                raise ValueError('Invalid gear speed')
+
+        for rate in self.gear_accel_rates:
+
+            if not math.isfinite(rate) or not 0.0 < rate <= 1.0:
+
+                raise ValueError('Invalid gear acceleration rate')
+
+        for name in [
+            'steering_axis',
+            'throttle_axis',
+            'brake_axis',
+            'deadman_button',
+            'reverse_button',
+            'handbrake_button',
+            'gear_up_button',
+            'gear_down_button',
+        ]:
+
+            if getattr(self, name) < 0:
+
+                raise ValueError(f'Invalid index: {name}')
+
+        for name in [
+            'max_steer_rad',
+            'max_reverse_mps',
+            'min_moving_speed_mps',
+            'joy_timeout_sec',
+            'stop_publish_hz',
+        ]:
+
+            value = getattr(self, name)
+
+            if not math.isfinite(value) or value <= 0.0:
+
+                raise ValueError(f'Invalid parameter: {name}')
+
+        for name in [
+            'throttle_deadzone',
+            'brake_deadzone',
+        ]:
+
+            value = getattr(self, name)
+
+            if not math.isfinite(value) or not 0.0 <= value < 1.0:
+
+                raise ValueError(f'Invalid deadzone: {name}')
+
+        if (
+            not math.isfinite(self.stop_eps_mps)
+            or not 0.0 <= self.stop_eps_mps
+                < self.min_moving_speed_mps
+        ):
+
+            raise ValueError('Invalid stop_eps_mps')
+
+        # ============================================================
+        # INTERNAL STATE
+        # ============================================================
+
+        self.num_gears = len(
+            self.gear_max_speeds_mps
+        )
+
+        self.drive_mode = 'DRIVE'
+
+        self.current_gear = 0
+
         self.prev_speed = 0.0
 
+        self.prev_shift = 0
+
+        self.prev_gear_up = 0
+
+        self.prev_gear_down = 0
+
+        self.last_joy_time = None
+
         self.deadman_active = False
-        self.have_seen_joy = False
-        self.last_joy_time = self.get_clock().now()
 
-        # This prevents /teleop from publishing speed 0 forever.
-        # That is what allows /drive to take over through ackermann_mux.
-        self.stop_publish_count = 0
+        self.release_seen = False
 
-        # =============================
-        #           ROS I/O
-        # =============================
+        self.throttle_locked = True
+
+        # ============================================================
+        # ROS SUBSCRIBERS
+        # ============================================================
+
+        self.manual_generation = 0
+        self.manual_enable_time = None
+        self.manual_engaged = False
+        self.direction_pub = self.create_publisher(Bool, '/manual_drive/reverse_selected', 1)
+        self.last_direction_odom = None
+        self.measured_planar_speed = None
+        if self.require_manual_enable:
+            self.manual_direction_pub = self.create_publisher(
+                UInt64MultiArray, '/manual_drive/direction', 1
+            )
+            self.create_subscription(Odometry, '/odom', self.direction_odom_callback, 1)
+            self.create_subscription(
+                UInt64, '/drive_mode/manual_enabled', self.manual_enable_callback, 1
+            )
 
         self.sub_joy = self.create_subscription(
+
             Joy,
+
             self.joy_topic,
-            self.joy_cb,
-            10
+
+            self.joy_callback,
+
+            1
         )
 
-        self.pub = self.create_publisher(
+        # ============================================================
+        # ROS PUBLISHERS
+        # ============================================================
+
+        self.drive_pub = self.create_publisher(
+
             AckermannDriveStamped,
+
             self.cmd_topic,
-            10
+
+            1
         )
 
-        self.pub_gear = self.create_publisher(
+        self.gear_pub = self.create_publisher(
+
             Int32,
+
             self.gear_topic,
-            10
+
+            1
+        )
+
+        # ============================================================
+        # WATCHDOG TIMER
+        # ============================================================
+
+        self.steady_clock = Clock(
+            clock_type=ClockType.STEADY_TIME
         )
 
         self.watchdog_timer = self.create_timer(
+
             1.0 / self.stop_publish_hz,
-            self.watchdog_cb
+
+            self.watchdog_callback,
+
+            clock=self.steady_clock
         )
 
         self.get_logger().info(
-            "ThrottleMix loaded.\n"
-            f"  joy_topic: {self.joy_topic}\n"
-            f"  cmd_topic: {self.cmd_topic}\n"
-            f"  gear_topic: {self.gear_topic}\n"
-            f"  gear_max_speeds_mps: {self.gear_max_speeds}\n"
-            f"  gear_accel_rates: {self.gear_accel_rates}\n"
-            f"  min_moving_speed_mps: {self.min_moving_speed}\n"
-            f"  stop_eps_mps: {self.stop_eps}\n"
-            f"  joy_timeout_sec: {self.joy_timeout_sec}\n"
-            f"  stop_publish_hz: {self.stop_publish_hz}\n"
-            f"  stop_publish_cycles: {self.stop_publish_cycles}"
+            'Throttle Mix loaded — active braking '
+            'handled by joy_safety'
         )
 
-    # ==========================================================
-    #                       JOY CALLBACK
-    # ==========================================================
+    # ================================================================
+    # JOYSTICK VALIDATION
+    # ================================================================
 
-    def joy_cb(self, msg: Joy):
-        self.have_seen_joy = True
-        self.last_joy_time = self.get_clock().now()
+    def valid_joy_message(self, msg):
 
-        # ======================================================
-        #                   SAFETY GATE FIRST
-        # ======================================================
-        #
-        # Key binds:
-        #
-        #   axes[0]    = steering
-        #   buttons[4] = deadman / L1
-        #   buttons[6] = handbrake
-        #   axes[4]    = gas / R2
-        #   axes[3]    = brake / L2
-        #   buttons[5] = reverse toggle / R1
-        #   buttons[3] = gear up
-        #   buttons[1] = gear down
-        #
-        # Important:
-        # If deadman is not held, do not keep publishing /teleop forever.
-        # Send a few stop messages, then go silent so /drive can win the mux.
+        required_axis = max(
 
-        deadman = (msg.buttons[4] == 1)      # L1
-        handbrake = (msg.buttons[6] == 1)
+            self.steering_axis,
 
-        self.deadman_active = deadman and not handbrake
+            self.throttle_axis,
 
-        if not self.deadman_active:
-            self.publish_stop_limited()
+            self.brake_axis
+        )
+
+        required_button = max(
+
+            self.deadman_button,
+
+            self.reverse_button,
+
+            self.handbrake_button,
+
+            self.gear_up_button,
+
+            self.gear_down_button
+        )
+
+        if len(msg.axes) <= required_axis:
+
+            return False
+
+        if len(msg.buttons) <= required_button:
+
+            return False
+
+        for index in [
+            self.steering_axis,
+            self.throttle_axis,
+            self.brake_axis
+        ]:
+
+            value = msg.axes[index]
+
+            if (
+                not math.isfinite(value)
+                or not -1.01 <= value <= 1.01
+            ):
+
+                return False
+
+        for index in [
+            self.deadman_button,
+            self.reverse_button,
+            self.handbrake_button,
+            self.gear_up_button,
+            self.gear_down_button
+        ]:
+
+            if msg.buttons[index] not in (0, 1):
+
+                return False
+
+        return True
+
+    # ================================================================
+    # TRIGGER NORMALIZATION
+    # ================================================================
+
+    def normalize_trigger(self, value):
+
+        return max(
+
+            0.0,
+
+            min(
+
+                (1.0 - value) / 2.0,
+
+                1.0
+            )
+        )
+
+    # ================================================================
+    # JOYSTICK FRESHNESS
+    # ================================================================
+
+    def joystick_is_fresh(self):
+
+        if self.last_joy_time is None:
+
+            return False
+
+        age = time.monotonic() - self.last_joy_time
+
+        return (
+            0.0 <= age <= self.joy_timeout_sec
+        )
+
+    # ================================================================
+    # JOYSTICK CALLBACK
+    # ================================================================
+
+    def manual_enable_callback(self, msg):
+        now = time.monotonic()
+        if not self.manual_enable_fresh(now) or msg.data != self.manual_generation:
+            self.reset_manual_state()
+        self.manual_generation = msg.data
+        self.manual_enable_time = now
+
+    def manual_enable_fresh(self, now):
+        return (
+            self.manual_generation != 0 and self.manual_enable_time is not None
+            and 0.0 <= now - self.manual_enable_time <= self.manual_enable_timeout
+        )
+
+    def reset_manual_state(self):
+        if not self.manual_engaged:
+            return
+        self.manual_engaged = False
+        self.drive_mode = 'DRIVE'
+        self.current_gear = 0
+        self.prev_speed = 0.0
+        # A button held across the boundary must be released before its next edge.
+        self.prev_shift = self.prev_gear_up = self.prev_gear_down = 1
+        self.last_joy_time = None
+        self.deadman_active = False
+        self.release_seen = False
+        self.throttle_locked = True
+        self.gear_pub.publish(Int32(data=1))
+        self.direction_pub.publish(Bool(data=False))
+
+    def direction_odom_callback(self, msg):
+        velocity = msg.twist.twist.linear
+        speed = math.hypot(velocity.x, velocity.y)
+        self.measured_planar_speed = speed if math.isfinite(speed) else None
+        self.last_direction_odom = time.monotonic()
+
+    def change_direction(self, gas, steer):
+        stationary = (
+            not self.require_manual_enable
+            or (self.measured_planar_speed is not None
+                and self.measured_planar_speed <= self.direction_standstill_mps
+                and 0.0 <= time.monotonic() - self.last_direction_odom
+                <= self.direction_odom_timeout)
+        )
+        reverse_available = (
+            self.allow_reverse and
+            (not self.require_manual_enable or self.max_reverse_mps >= self.min_moving_speed_mps)
+        )
+        if gas != 0.0 or abs(self.prev_speed) > self.stop_eps_mps or not stationary:
+            self.get_logger().warn('Direction change requires neutral throttle and fresh standstill')
+        elif self.drive_mode == 'DRIVE' and not reverse_available:
+            self.get_logger().warn('Reverse unavailable at the configured speed limits')
+        else:
+            self.drive_mode = 'REVERSE' if self.drive_mode == 'DRIVE' else 'DRIVE'
+            self.direction_pub.publish(Bool(data=self.drive_mode == 'REVERSE'))
+            self.get_logger().info(f'Manual direction: {self.drive_mode}')
+        self.throttle_locked = True
+        self.publish_stop(steer)
+
+    def joy_callback(self, msg):
+
+        if self.require_manual_enable:
+            if not self.manual_enable_fresh(time.monotonic()):
+                self.reset_manual_state()
+                return
+            if not self.manual_engaged:
+                self.prev_shift = self.prev_gear_up = self.prev_gear_down = 1
+                self.manual_engaged = True
+
+        if not self.joystick_is_fresh():
+            self.invalidate_joystick()
+
+        if not self.valid_joy_message(msg):
+            self.invalidate_joystick()
+            self.publish_stop()
             return
 
-        # Deadman is active again, so reset the limited-stop counter.
-        self.stop_publish_count = 0
+        self.last_joy_time = time.monotonic()
 
-        # =============================
-        #       NORMAL CONTROLS
-        # =============================
+        # ============================================================
+        # READ CONTROLLER
+        # ============================================================
 
-        steer = msg.axes[0] * self.max_steer
+        deadman = (
+            msg.buttons[self.deadman_button] == 1
+        )
 
-        raw_gas = msg.axes[4]    # R2
-        raw_brake = msg.axes[3]  # L2
+        handbrake = (
+            msg.buttons[self.handbrake_button] == 1
+        )
 
-        gas = (1.0 - raw_gas) / 2.0
-        brake = (1.0 - raw_brake) / 2.0
+        shift = msg.buttons[self.reverse_button]
 
-        if gas < 0.05:
-            gas = 0.0
-        if brake < 0.05:
-            brake = 0.0
+        gear_up = msg.buttons[self.gear_up_button]
 
-        # =============================
-        #       DRIVE / REVERSE
-        # =============================
+        gear_down = msg.buttons[self.gear_down_button]
 
-        current_shift = msg.buttons[5]  # R1 toggle
+        # Track rising button edges.
 
-        if current_shift == 1 and self.prev_shift == 0:
-            self.drive_mode = (
-                "REVERSE" if self.drive_mode == "DRIVE" else "DRIVE"
-            )
-            self.get_logger().info(f">>> MODE: {self.drive_mode}")
+        shift_pressed = (
+            shift == 1 and self.prev_shift == 0
+        )
 
-        self.prev_shift = current_shift
+        gear_up_pressed = (
+            gear_up == 1 and self.prev_gear_up == 0
+        )
 
-        # =============================
-        #          GEAR SHIFT
-        # =============================
+        gear_down_pressed = (
+            gear_down == 1 and self.prev_gear_down == 0
+        )
 
-        gear_up = msg.buttons[3]
-        gear_down = msg.buttons[1]
+        self.prev_shift = shift
 
-        if gear_up == 1 and self.prev_gear_up == 0:
-            if self.current_gear < self.num_gears - 1:
-                self.current_gear += 1
-                self.get_logger().info(
-                    f">>> GEAR UP → {self.current_gear + 1}"
-                )
         self.prev_gear_up = gear_up
 
-        if gear_down == 1 and self.prev_gear_down == 0:
-            if self.current_gear > 0:
-                self.current_gear -= 1
-                self.get_logger().info(
-                    f">>> GEAR DOWN → {self.current_gear + 1}"
-                )
         self.prev_gear_down = gear_down
 
-        gear_msg = Int32()
-        gear_msg.data = self.current_gear + 1
-        self.pub_gear.publish(gear_msg)
+        # ============================================================
+        # STEERING
+        # ============================================================
 
-        max_forward = self.gear_max_speeds[self.current_gear]
-        accel_rate = self.gear_accel_rates[self.current_gear]
+        steer = (
 
-        # =============================
-        #         STOP IF NO INPUT
-        # =============================
-        #
-        # Deadman is held but gas/brake are idle.
-        # This is manual-control idle, so publishing stop is okay here.
-        # Because deadman is held, joystick should intentionally own the mux.
+            max(
 
-        if gas == 0.0 and brake == 0.0:
+                -1.0,
+
+                min(
+                    msg.axes[self.steering_axis],
+                    1.0
+                )
+            )
+
+            * self.max_steer_rad
+        )
+
+        # ============================================================
+        # THROTTLE AND BRAKE TRIGGERS
+        # ============================================================
+
+        gas = self.normalize_trigger(
+
+            msg.axes[self.throttle_axis]
+        )
+
+        brake = self.normalize_trigger(
+
+            msg.axes[self.brake_axis]
+        )
+
+        if gas <= self.throttle_deadzone:
+
+            gas = 0.0
+
+        if brake <= self.brake_deadzone:
+
+            brake = 0.0
+
+        # ============================================================
+        # HAND BRAKE
+        # ============================================================
+
+        if handbrake:
+
+            self.deadman_active = False
+
+            self.release_seen = False
+
+            self.throttle_locked = True
+
             self.publish_stop(steer)
+
             return
 
-        # =============================
-        #         SPEED LOGIC
-        # =============================
+        # Allow selection with L1 released, including recovery from a forward TTC stop.
+        if self.require_manual_enable and shift_pressed:
+            self.change_direction(gas, steer)
+            return
 
-        if self.drive_mode == "DRIVE":
-            target = gas * max_forward - brake * self.brake_strength
-            if target < 0.0:
-                target = 0.0
+        # ============================================================
+        # DEADMAN RELEASE
+        # ============================================================
+
+        if not deadman:
+
+            self.deadman_active = False
+
+            self.release_seen = True
+
+            self.throttle_locked = True
+
+            self.publish_stop(steer)
+
+            return
+
+        # ============================================================
+        # DEADMAN REARM
+        # ============================================================
+
+        if not self.deadman_active:
+
+            self.deadman_active = (
+
+                self.release_seen
+
+                and gas == 0.0
+
+                and brake == 0.0
+            )
+
+            self.release_seen = False
+
+            self.throttle_locked = True
+
+            self.publish_stop(steer)
+
+            return
+
+        # ============================================================
+        # ACTIVE BRAKING PROPULSION INHIBIT
+        # ============================================================
+        #
+        # L2 braking is calculated by joy_safety.
+        #
+        # This node only removes the propulsion request.
+        # We do not subtract braking from target speed anymore.
+        #
+
+        if brake > 0.0:
+
+            self.throttle_locked = True
+
+            self.publish_stop(steer)
+
+            return
+
+        # ============================================================
+        # NEUTRAL THROTTLE INTERLOCK
+        # ============================================================
+        #
+        # Prevent acceleration immediately after releasing L2
+        # while R2 is still held.
+        #
+
+        if self.throttle_locked:
+
+            if gas == 0.0:
+
+                self.throttle_locked = False
+
+            self.publish_stop(steer)
+
+            return
+
+        # ============================================================
+        # DRIVE / REVERSE TOGGLE
+        # ============================================================
+
+        if shift_pressed:
+            self.change_direction(gas, steer)
+            return
+
+        # ============================================================
+        # GEAR UP
+        # ============================================================
+
+        if gear_up_pressed:
+
+            if self.current_gear < self.num_gears - 1:
+
+                self.current_gear += 1
+
+                self.get_logger().info(
+
+                    f'GEAR UP: {self.current_gear + 1}'
+                )
+
+        # ============================================================
+        # GEAR DOWN
+        # ============================================================
+
+        if gear_down_pressed:
+
+            if self.current_gear > 0:
+
+                self.current_gear -= 1
+
+                self.get_logger().info(
+
+                    f'GEAR DOWN: {self.current_gear + 1}'
+                )
+
+        gear_msg = Int32()
+
+        gear_msg.data = self.current_gear + 1
+
+        self.gear_pub.publish(gear_msg)
+
+        # ============================================================
+        # ZERO THROTTLE
+        # ============================================================
+
+        if gas == 0.0:
+
+            self.publish_stop(steer)
+
+            return
+
+        # ============================================================
+        # TARGET SPEED
+        # ============================================================
+
+        if self.drive_mode == 'DRIVE':
+
+            max_forward = self.gear_max_speeds_mps[
+                self.current_gear
+            ]
+
+            target_speed = gas * max_forward
+
+        elif self.require_manual_enable:
+            # Map the usable R2 range onto the existing motor floor through the ceiling.
+            fraction = (gas - self.throttle_deadzone) / (1.0 - self.throttle_deadzone)
+            floor = self.min_moving_speed_mps
+            target_speed = -(floor + fraction * (self.max_reverse_mps - floor))
         else:
-            target = -(gas * self.max_reverse) + brake * self.max_reverse
-            if target > 0.0:
-                target = 0.0
+            target_speed = -(gas * self.max_reverse_mps)
 
-        # Smooth toward target.
-        speed = self.prev_speed + accel_rate * (target - self.prev_speed)
+        # ============================================================
+        # ACCELERATION SMOOTHING
+        # ============================================================
 
-        # Apply command deadband only after smoothing.
-        # This prevents weak nonzero commands from entering the motor clicking zone.
+        accel_rate = self.gear_accel_rates[
+            self.current_gear
+        ]
+
+        speed = (
+
+            self.prev_speed
+
+            + accel_rate
+
+            * (target_speed - self.prev_speed)
+        )
+
+        # ============================================================
+        # MOTOR DEADZONE
+        # ============================================================
+
         speed = self.apply_command_deadband(speed)
+
+        if self.drive_mode == 'DRIVE':
+
+            speed = max(
+
+                0.0,
+
+                min(speed, max_forward)
+            )
+
+        else:
+
+            speed = max(
+
+                -self.max_reverse_mps,
+
+                min(speed, 0.0)
+            )
 
         self.prev_speed = speed
 
-        out = AckermannDriveStamped()
-        out.header.stamp = self.get_clock().now().to_msg()
-        out.header.frame_id = "base_link"
+        # ============================================================
+        # PUBLISH MANUAL ACHERMANN COMMAND
+        # ============================================================
 
-        out.drive.speed = float(speed)
-        out.drive.steering_angle = float(steer)
+        self.publish_drive(speed, steer)
 
-        self.pub.publish(out)
-
-    # ==========================================================
-    #                   COMMAND DEADBAND
-    # ==========================================================
+    # ================================================================
+    # MOTOR COMMAND DEADZONE
+    # ================================================================
 
     def apply_command_deadband(self, speed):
-        """
-        Prevent weak speed commands that make the motor click
-        but do not actually move the car.
 
-        0.0 stays 0.0.
-        Small nonzero forward speeds become +min_moving_speed.
-        Small nonzero reverse speeds become -min_moving_speed.
-        """
-        if abs(speed) < self.stop_eps:
+        if abs(speed) < self.stop_eps_mps:
+
             return 0.0
 
-        if abs(speed) < self.min_moving_speed:
-            return math.copysign(self.min_moving_speed, speed)
+        if abs(speed) < self.min_moving_speed_mps:
+
+            return math.copysign(
+
+                self.min_moving_speed_mps,
+
+                speed
+            )
 
         return speed
 
-    # ==========================================================
-    #                   WATCHDOG SAFETY
-    # ==========================================================
+    # ================================================================
+    # WATCHDOG
+    # ================================================================
 
-    def watchdog_cb(self):
-        now = self.get_clock().now()
-        elapsed = (now - self.last_joy_time).nanoseconds / 1e9
+    def invalidate_joystick(self):
+        self.last_joy_time = None
+        self.deadman_active = False
+        self.release_seen = False
+        self.throttle_locked = True
+        self.prev_speed = 0.0
+        self.prev_shift = self.prev_gear_up = self.prev_gear_down = 1
 
-        # If no joystick message has arrived yet, send stop only briefly.
-        # Do not keep /teleop alive forever.
-        if not self.have_seen_joy:
-            self.publish_stop_limited()
+    def watchdog_callback(self):
+
+        if self.require_manual_enable and not self.manual_enable_fresh(time.monotonic()):
+            self.reset_manual_state()
             return
 
-        # If joystick messages stop arriving, send stop briefly, then stop publishing.
-        if elapsed > self.joy_timeout_sec:
-            self.deadman_active = False
-            self.publish_stop_limited()
-            return
+        if not self.joystick_is_fresh():
+            self.invalidate_joystick()
+            if not self.require_manual_enable:
+                self.publish_stop()
 
-        # If deadman is released or handbrake is active,
-        # send stop briefly, then stop publishing.
-        if not self.deadman_active:
-            self.publish_stop_limited()
-            return
+    # ================================================================
+    # PUBLISH DRIVE
+    # ================================================================
 
-        # Deadman is active. Normal joy_cb handles publishing.
-        # Keep the limited-stop counter reset.
-        self.stop_publish_count = 0
+    def publish_drive(self, speed, steer):
 
-    # ==========================================================
-    #                   HELPER: LIMITED STOP
-    # ==========================================================
+        if self.require_manual_enable and self.joystick_is_fresh():
+            self.manual_direction_pub.publish(UInt64MultiArray(data=[
+                self.manual_generation, int(self.drive_mode == 'REVERSE'),
+            ]))
 
-    def publish_stop_limited(self, steer=0.0):
-        """
-        Publish a stop command only a limited number of times.
+        msg = AckermannDriveStamped()
 
-        This prevents /teleop from staying active forever in ackermann_mux.
-        Once this node goes silent, ackermann_mux can timeout /teleop and
-        allow lower-priority /drive commands to control the car.
-        """
-        if self.stop_publish_count >= self.stop_publish_cycles:
-            return
+        msg.header.stamp = (
+            self.get_clock().now().to_msg()
+        )
 
-        self.publish_stop(steer)
-        self.stop_publish_count += 1
+        msg.header.frame_id = 'base_link'
 
-    # ==========================================================
-    #                   HELPER: STOP
-    # ==========================================================
+        msg.drive.speed = float(speed)
+
+        msg.drive.steering_angle = float(steer)
+
+        self.drive_pub.publish(msg)
+
+    # ================================================================
+    # PUBLISH STOP
+    # ================================================================
 
     def publish_stop(self, steer=0.0):
-        out = AckermannDriveStamped()
-        out.header.stamp = self.get_clock().now().to_msg()
-        out.header.frame_id = "base_link"
-
-        out.drive.speed = 0.0
-        out.drive.steering_angle = float(steer)
-        out.drive.acceleration = -abs(self.brake_strength)
 
         self.prev_speed = 0.0
-        self.pub.publish(out)
+
+        self.publish_drive(0.0, steer)
 
 
 def main(args=None):
+
     rclpy.init(args=args)
+
     node = ThrottleMix()
 
     try:
+
         rclpy.spin(node)
+
     except KeyboardInterrupt:
+
         pass
 
-    node.destroy_node()
-    rclpy.shutdown()
+    finally:
+
+        node.destroy_node()
+
+        rclpy.shutdown()
 
 
 if __name__ == '__main__':
+
     main()

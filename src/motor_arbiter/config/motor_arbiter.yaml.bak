@@ -1,0 +1,80 @@
+motor_arbiter:                                      # ROS 2 node name that receives these parameters.
+  ros__parameters:                                  # Start of ROS 2 parameter configuration.
+
+    # ==================================================================
+    # INPUT TOPICS
+    # ==================================================================
+
+    raw_speed_topic: "/commands/motor/speed_raw"    # ERPM command produced by ackermann_to_vesc before it reaches the VESC.
+                                                     # Tune: Normally NEVER change after architecture is finalized.
+                                                     # Range: Any valid std_msgs/Float64 ROS 2 topic.
+                                                     # Lowest/Highest: N/A because this is a topic name, not a numeric value.
+                                                     # Ideal: "/commands/motor/speed_raw".
+
+    brake_input_topic: "/brake_controller/output"   # Motor brake-current request calculated by brake_controller.
+                                                     # Tune: Normally NEVER change once architecture is finalized.
+                                                     # Range: Any valid std_msgs/Float64 ROS 2 topic.
+                                                     # Lowest/Highest: N/A because this is a topic name.
+                                                     # Ideal: "/brake_controller/output".
+
+    # ==================================================================
+    # VESC OUTPUT TOPICS
+    # ==================================================================
+
+    motor_speed_topic: "/commands/motor/speed"      # Final ERPM topic subscribed to by vesc_driver_node.
+                                                     # Tune: Do NOT change unless the VESC driver topic changes.
+                                                     # Range: Any valid std_msgs/Float64 ROS 2 topic.
+                                                     # Lowest/Highest: N/A because this is a topic name.
+                                                     # Ideal: "/commands/motor/speed".
+
+    motor_brake_topic: "/commands/motor/brake"      # Final VESC motor braking-current command topic.
+                                                     # Tune: Do NOT change unless the VESC driver topic changes.
+                                                     # Range: Any valid std_msgs/Float64 ROS 2 topic.
+                                                     # Lowest/Highest: N/A because this is a topic name.
+                                                     # Ideal: "/commands/motor/brake".
+
+    # ==================================================================
+    # CONTROL LOOP
+    # ==================================================================
+
+    control_rate: 100.0                             # Frequency at which the arbiter evaluates SPEED vs BRAKE mode.
+                                                     # Lower value = slower command response but lower CPU load.
+                                                     # Higher value = faster response but unnecessary values waste CPU.
+                                                     # Practical range: 20.0 to 200.0 Hz.
+                                                     # Recommended range: 50.0 to 100.0 Hz.
+                                                     # Ideal for our car: 100.0 Hz.
+
+    # ==================================================================
+    # BRAKE WATCHDOG
+    # ==================================================================
+
+    brake_command_timeout: 0.10                     # Maximum age of a brake-controller command before it is considered stale.
+                                                     # Lower = faster recovery if brake_controller crashes.
+                                                     # Too low = dropped messages may unintentionally release braking.
+                                                     # Higher = old braking commands remain active longer.
+                                                     # Practical range: 0.05 to 0.50 seconds.
+                                                     # Recommended range: 0.08 to 0.20 seconds.
+                                                     # Ideal starting value: 0.10 seconds at 50-100 Hz brake-controller rate.
+
+    brake_activation_threshold: 0.10                # Minimum requested brake current required to enter BRAKE mode.
+                                                     # Prevents floating-point noise around zero from activating the brake.
+                                                     # Lower = more sensitive to tiny brake commands.
+                                                     # Higher = very light requested braking may be ignored.
+                                                     # Practical range: 0.01 to 1.00 A.
+                                                     # Recommended range: 0.05 to 0.50 A.
+                                                     # Ideal starting value: 0.10 A.
+
+    # ==================================================================
+    # HARD MOTOR BRAKE LIMIT
+    # ==================================================================
+
+    max_brake_current: 60.0                         # Absolute software clamp for VESC MOTOR braking current.
+                                                     # This is NOT the battery regenerative-current limit.
+                                                     # Lower = limits maximum available braking torque.
+                                                     # Higher = permits stronger braking only if VESC/motor/traction can safely support it.
+                                                     # Current known range for our car: 0.0 to 60.0 A.
+                                                     # Current tested braking level: approximately 30.0 A.
+                                                     # Configured motor-brake maximum: 60.0 A.
+                                                     # Ideal safety clamp right now: 60.0 A.
+                                                     # NOTE: Normal controllers should NOT automatically request 60 A.
+                                                     # NOTE: Battery regen remains separately limited by VESC configuration, currently around -3 A.

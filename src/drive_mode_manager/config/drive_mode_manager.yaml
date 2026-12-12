@@ -1,0 +1,32 @@
+drive_mode_manager:
+  ros__parameters:
+    # PS5 controls. Indices are nonnegative and must exist in each frame.
+    # Start with these verified indices; change only with the controller mapping.
+    mode_toggle_button: 0
+    deadman_button: 4
+    throttle_axis: 4
+    # Normalized R2 fraction, 0 to <1. Higher widens neutral. Start at 0.05.
+    throttle_neutral_fraction: 0.05
+
+    # Measured planar standstill. Positive m/s and seconds.
+    # Start at 0.05 m/s for 0.25 s; lower speed or longer dwell is stricter.
+    stationary_speed_mps: 0.05
+    stationary_hold_sec: 0.25
+
+    # Monotonic maximum receipt ages, seconds, all strictly positive.
+    # Start with the values below; lower detects loss sooner and tolerates less jitter.
+    joy_max_age_sec: 0.15
+    motor_state_max_age_sec: 0.15
+    odom_max_age_sec: 0.20
+    selected_command_max_age_sec: 0.15
+    legacy_stop_max_age_sec: 0.20
+    # Maximum active autonomy brake input age in seconds. Start at 0.15.
+    # Positive; keep below the brake controller's 0.20 s watchdog.
+    autonomous_brake_max_age_sec: 0.15
+    # Upper bound on the local neutral-only arming sequence, seconds, positive.
+    # Start at 0.45 to cover the 0.30 s motor window and state delivery.
+    arm_cycle_max_sec: 0.45
+
+    # Coordination and neutral output rate in Hz, positive. Start at 50 Hz.
+    # A faster tick reduces transition latency and adds DDS traffic.
+    control_rate_hz: 50.0

@@ -1,17 +1,18 @@
 ackermann_mux:
   ros__parameters:
+
+    # ==========================================================
+    # MANUAL DRIVING SOURCES
+    # ==========================================================
+
     topics:
+
       safety:
-        topic   : safety/drive
-        timeout : 0.2
-        priority: 1000
+        topic: safety/drive  # Legacy zero-speed safety override.
+        timeout: 0.2        # Seconds. Range: 0.1-0.5. Baseline: 0.2.
+        priority: 1000      # Highest priority. Keep unchanged.
 
       joystick:
-        topic   : teleop
-        timeout : 0.2
-        priority: 100
-
-      navigation:
-        topic   : drive
-        timeout : 0.2
-        priority: 10
+        topic: teleop       # Manual driving from throttle_mix.
+        timeout: 0.2        # Seconds. Range: 0.1-0.5. Baseline: 0.2.
+        priority: 100       # Manual driving priority. Keep unchanged.

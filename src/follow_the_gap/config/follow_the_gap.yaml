@@ -1,0 +1,278 @@
+follow_the_gap:
+  ros__parameters:
+
+    # ==========================================================
+    # INPUT TOPICS
+    # ==========================================================
+
+    scan_topic: "/scan"
+    # LiDAR obstacle measurements.
+    # Type: LaserScan. Range: Valid ROS topic.
+    # Ideal: Keep unchanged.
+
+    odom_topic: "/odom"
+    # Actual vehicle velocity feedback.
+    # Type: Odometry. Range: Valid ROS topic.
+    # Ideal: Keep unchanged.
+
+    motor_state_topic: "/motor_arbiter/state"
+    # Motor arbiter operating state and arming status.
+    # Type: String. Range: Valid ROS topic.
+    # Ideal: Keep unchanged.
+
+    # ==========================================================
+    # OUTPUT TOPICS
+    # ==========================================================
+
+    drive_topic: "/drive"
+    # Desired speed and steering sent through autonomous mux.
+    # Type: AckermannDriveStamped.
+    # Ideal: Keep unchanged.
+
+    brake_request_topic: "/brake/requested_deceleration"
+    # Desired physical deceleration [m/s²].
+    # Type: Float64.
+    # Ideal: Keep unchanged.
+
+    target_speed_topic: "/follow_the_gap/target_speed"
+    # Target speed diagnostic [m/s].
+    # Type: Float64. Ideal: Keep unchanged.
+
+    target_angle_topic: "/follow_the_gap/target_angle"
+    # Target steering diagnostic [rad].
+    # Type: Float64. Ideal: Keep unchanged.
+
+    clearance_topic: "/follow_the_gap/clearance"
+    # Measured obstacle clearance diagnostic [m].
+    # Type: Float64. Ideal: Keep unchanged.
+
+    # ==========================================================
+    # LIDAR PROCESSING
+    # ==========================================================
+
+    front_fov_degrees: 180.0  #38.0 straight ahead
+    # Total processed LiDAR sector [degrees].
+    # Lower: Less side-wall information.
+    # Higher: More lateral obstacle coverage.
+    # Practical range: 90-180.
+    # Ideal starting value: 180.
+
+    maximum_lidar_range: 8.0
+    # Maximum usable obstacle distance [m].
+    # Lower: More focus on nearby geometry.
+    # Higher: More influence from distant readings.
+    # Practical range: 3.0-15.0, within sensor limits.
+    # Ideal starting value: 8.0.
+
+    minimum_valid_range: 0.05
+    # Minimum usable LiDAR measurement [m].
+    # Lower: More close-range readings.
+    # Higher: Rejects more close-range measurements.
+    # Practical range: 0.02-0.10.
+    # Ideal starting value: 0.05.
+
+    minimum_valid_beam_fraction: 0.70
+    # Minimum proportion of valid LiDAR beams.
+    # Lower: Tolerates more unknown measurements.
+    # Higher: Stricter sensor-health requirements.
+    # Valid range: >0.0 to 1.0.
+    # Provisional baseline: 0.70.
+
+    # ==========================================================
+    # OBSTACLE SAFETY BUBBLE
+    # ==========================================================
+
+    safety_bubble_radius: 0.30
+    # Approximate exclusion radius around closest obstacle [m].
+    # Lower: Allows closer obstacle passing.
+    # Higher: Leaves more room around obstacles.
+    # Practical range: 0.20-0.60.
+    # Provisional baseline: 0.30.
+    # Must account for vehicle dimensions and swept path.
+
+    # ==========================================================
+    # GAP SELECTION
+    # ==========================================================
+
+    minimum_gap_distance: 0.60
+    # Minimum beam clearance to include in a gap [m].
+    # Lower: Accepts closer openings.
+    # Higher: Rejects more constrained openings.
+    # Practical range: 0.40-2.0.
+    # Provisional baseline: 0.60.
+
+    minimum_gap_width_degrees: 12.0
+    # Minimum angular width of an acceptable gap [degrees].
+    # Lower: Allows narrower apparent gaps.
+    # Higher: Rejects narrow gaps.
+    # Practical range: 5-30.
+    # Provisional baseline: 12.
+    # Angular width alone does not prove physical fit.
+
+    target_window_degrees: 20.0
+    # Search window around selected gap center [degrees].
+    # Lower: Favors the exact gap midpoint.
+    # Higher: Allows greater clearance-weighted adjustment.
+    # Practical range: 5-45.
+    # Ideal starting value: 20.
+
+    # ==========================================================
+    # STEERING CONTROL
+    # ==========================================================
+
+    maximum_steering_angle: 0.28
+    # Maximum steering angle [rad].
+    # Lower: Wider turns.
+    # Higher: Tighter turns.
+    # Suggested range: 0.15-0.34.
+    # Baseline: Your current 0.28 rad manual limit.
+    # Stay within mechanically validated limits.
+
+    steering_gain: 1.0
+    # Multiplier from selected gap angle to steering angle.
+    # Lower: Less aggressive steering.
+    # Higher: More aggressive steering.
+    # Practical range: 0.5-1.5.
+    # Ideal starting value: 1.0.
+
+    steering_filter_alpha: 0.35
+    # Steering low-pass filter coefficient.
+    # Lower: Smoother steering, more delay.
+    # Higher: Faster steering, more oscillation risk.
+    # Valid range: >0.0 to 1.0.
+    # Practical range: 0.10-0.80.
+    # Ideal starting value: 0.35.
+
+    # ==========================================================
+    # VEHICLE SPEED
+    # ==========================================================
+
+    maximum_speed: 1.0
+    # Maximum straight-line speed [m/s].
+    # Lower: Easier initial testing.
+    # Higher: Faster autonomous operation.
+    # Initial software development range: 0.60-1.50.
+    # Provisional baseline: 1.0.
+    # Not an approved safe ground-test speed.
+
+    corner_speed: 0.60
+    # Steering-based speed limit at maximum steering [m/s].
+    # Lower: Slower cornering.
+    # Higher: Faster cornering and less stopping margin.
+    # Practical initial range: 0.0-1.0.
+    # Baseline: 0.60.
+    # Clearance-based speed may reduce this further to zero.
+
+    minimum_command_speed: 0.60
+    # Minimum reliable nonzero speed command [m/s].
+    # Lower: Allows smaller commands, possible motor clicking.
+    # Higher: More situations result in a complete stop.
+    # Practical calibration range: 0.10-0.80.
+    # Baseline: Your existing 0.60 m/s motor deadband.
+
+    corner_speed_exponent: 1.5
+    # Shape of steering-angle vs speed reduction.
+    # Lower: Earlier speed reduction at small angles.
+    # Higher: Preserves more speed at small angles.
+    # Practical range: 0.5-3.0.
+    # Ideal starting value: 1.5.
+
+    # ==========================================================
+    # OBSTACLE CLEARANCE SPEED CONTROL
+    # ==========================================================
+
+    forward_clearance_fov_degrees: 30.0
+    # Sector used for obstacle-based speed reduction.
+    # Units: Degrees.
+    # Lower: Less influence from nearby side walls.
+    # Higher: More conservative obstacle coverage.
+    # Practical range: 15-60.
+    # Provisional baseline: 30.
+
+    stopping_clearance: 0.45
+    # Reserved obstacle clearance [m].
+    # Lower: Permits closer approaches.
+    # Higher: Earlier speed reduction.
+    # Practical calibration range: 0.30-1.0.
+    # Provisional baseline: 0.45.
+    # Includes a preliminary clearance margin only.
+
+    clearance_deceleration: 1.0
+    # Assumed achievable deceleration for clearance speed limit.
+    # Units: m/s².
+    # Lower: More conservative obstacle approach speeds.
+    # Higher: Permits faster approaches.
+    # Initial calibration range: 0.5-3.0.
+    # Provisional baseline: 1.0.
+    # Must be validated using measured stopping performance.
+
+    # ==========================================================
+    # ACTIVE BRAKING
+    # ==========================================================
+
+    enable_active_braking: true
+    # Enable desired-deceleration publishing.
+    # Range: true/false.
+    # Ideal: true.
+    # Independent TTC and motor safety remain enabled.
+
+    braking_gain: 2.0
+    # Converts speed error to desired deceleration.
+    # Units: 1/s.
+    # Lower: Softer deceleration.
+    # Higher: Stronger response to overspeed.
+    # Practical calibration range: 0.5-5.0.
+    # Provisional baseline: 2.0.
+
+    speed_error_deadband: 0.10
+    # Minimum overspeed required to request braking [m/s].
+    # Lower: More frequent brake engagement.
+    # Higher: Allows more overspeed.
+    # Practical range: 0.02-0.20.
+    # Ideal starting value: 0.10.
+
+    maximum_deceleration: 5.0
+    # Maximum normal autonomous deceleration request [m/s²].
+    # Lower: Gentler controlled braking.
+    # Higher: Stronger requested deceleration.
+    # Development range: 0.5-5.0.
+    # Provisional ceiling: 5.0.
+    # Must not exceed brake_controller request limit.
+    # Not equivalent to a 5 A hardware current cap.
+
+    # ==========================================================
+    # WATCHDOGS
+    # ==========================================================
+
+    scan_timeout: 0.15
+    # Maximum LiDAR message age [seconds].
+    # Lower: Faster sensor-loss detection.
+    # Higher: More tolerance of scan delays.
+    # Practical range: 0.05-0.30.
+    # Provisional baseline: 0.15.
+
+    odom_timeout: 0.15
+    # Maximum odometry message age [seconds].
+    # Lower: Faster feedback-loss detection.
+    # Higher: More communication tolerance.
+    # Practical range: 0.05-0.30.
+    # Provisional baseline: 0.15.
+
+    motor_state_timeout: 0.15
+    # Maximum motor arbiter state message age [seconds].
+    # Lower: Faster controller-loss detection.
+    # Higher: More tolerance of scheduling jitter.
+    # Practical range: 0.05-0.30.
+    # Provisional baseline: 0.15.
+
+    # ==========================================================
+    # CONTROL FREQUENCY
+    # ==========================================================
+
+    control_rate: 50.0
+    # Autonomous speed and brake publishing frequency [Hz].
+    # Lower: Slower command updates.
+    # Higher: More communication and processing overhead.
+    # Practical range: 20-100.
+    # Ideal starting value: 50.
+    # Gap calculations run on incoming LiDAR scans.

@@ -16,6 +16,14 @@
   <depend>ackermann_mux</depend>
   <depend>std_msgs</depend>
 
+  <exec_depend>brake_controller</exec_depend>
+  <exec_depend>brake_request_arbiter</exec_depend>
+  <exec_depend>drive_mode_manager</exec_depend>
+  <exec_depend>joy_safety</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>motor_arbiter</exec_depend>
+  <exec_depend>ttc_safety</exec_depend>
+
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

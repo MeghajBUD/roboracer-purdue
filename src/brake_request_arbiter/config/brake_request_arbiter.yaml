@@ -1,86 +1,155 @@
-brake_request_arbiter:                                # Parameters for the brake-request arbitration layer.
-  ros__parameters:                                    # ROS 2 parameter section.
+brake_request_arbiter:  # ROS 2 node receiving these parameters.
+  ros__parameters:    # ROS 2 parameter configuration.
 
-    # ==================================================================
-    # INPUT TOPICS
-    # ==================================================================
+    # ==============================================================
+    # INPUT TOPICS - ALL VALUES IN AMPERES
+    # ==============================================================
 
-    speed_brake_topic: "/speed/brake_request"         # Normal braking requested by speed_controller.
-                                                       # Units: desired deceleration [m/s^2].
-                                                       # Tune: Normally never change after architecture is finalized.
-                                                       # Range: Any valid std_msgs/Float64 ROS topic.
-                                                       # Ideal: "/speed/brake_request".
+    controller_current_topic: "/brake/controller/current"
+    # Calculated braking current from brake_controller.
+    # Type: std_msgs/Float64.
+    # Range: Any valid ROS 2 topic name.
+    # Ideal: Keep unchanged.
 
-    safety_brake_topic: "/safety/brake_request"       # Emergency braking requested by TTC/safety systems.
-                                                       # Units: desired deceleration [m/s^2].
-                                                       # Tune: Normally never change.
-                                                       # Range: Any valid std_msgs/Float64 ROS topic.
-                                                       # Ideal: "/safety/brake_request".
+    manual_current_topic: "/brake/manual/current"
+    # Proportional current requested by the L2 trigger.
+    # Type: std_msgs/Float64.
+    # Range: Any valid ROS 2 topic name.
+    # Ideal: Keep unchanged.
 
-    # ==================================================================
-    # OUTPUT TOPIC
-    # ==================================================================
+    deadman_current_topic: "/brake/deadman/current"
+    # Emergency current requested by deadman safety logic.
+    # Type: std_msgs/Float64.
+    # Range: Any valid ROS 2 topic name.
+    # Ideal: Keep unchanged.
 
-    output_topic: "/brake/request"                    # Final desired deceleration sent to brake_controller.
-                                                       # Units: desired deceleration [m/s^2].
-                                                       # Tune: Normally never change.
-                                                       # Range: Any valid std_msgs/Float64 ROS topic.
-                                                       # Ideal: "/brake/request".
+    ttc_current_topic: "/brake/ttc/current"
+    # Emergency current requested by TTC.
+    # Type: std_msgs/Float64.
+    # Range: Any valid ROS 2 topic name.
+    # Ideal: Keep unchanged.
 
-    # ==================================================================
-    # CONTROL RATE
-    # ==================================================================
+    # ==============================================================
+    # OUTPUT TOPICS
+    # ==============================================================
 
-    control_rate: 100.0                              # Frequency at which requests are checked and arbitrated.
-                                                       # Lower = slower response but reduced CPU use.
-                                                       # Higher = faster response but diminishing benefit.
-                                                       # Practical range: 20.0 to 200.0 Hz.
-                                                       # Recommended range: 50.0 to 100.0 Hz.
-                                                       # Ideal starting value: 100.0 Hz.
+    output_topic: "/brake/selected_current"
+    # Selected motor brake current sent to motor_arbiter.
+    # Type: std_msgs/Float64.
+    # Units: Amperes.
+    # Range: Any valid ROS 2 topic name.
+    # Ideal: Keep unchanged.
 
-    # ==================================================================
-    # SPEED CONTROLLER WATCHDOG
-    # ==================================================================
+    health_topic: "/safety/brake_arbiter_healthy"
+    # Indicates whether required braking inputs are healthy.
+    # Type: std_msgs/Bool.
+    # True: Required inputs are fresh and valid.
+    # False: Missing, stale or invalid input detected.
+    # Range: Any valid ROS 2 topic name.
+    # Ideal: Keep unchanged.
+    # True does NOT independently authorize propulsion.
 
-    speed_request_timeout: 0.20                      # Maximum age of normal speed-controller brake request.
-                                                       # Lower = stale normal requests disappear faster.
-                                                       # Higher = tolerates slower publishers.
-                                                       # Practical range: 0.05 to 0.50 seconds.
-                                                       # Recommended range: 0.10 to 0.30 seconds.
-                                                       # Ideal starting value: 0.20 seconds.
+    active_source_topic: "/brake/active_source"
+    # Diagnostic indicating the winning braking source or fault.
+    # Type: std_msgs/String.
+    # Range: Any valid ROS 2 topic name.
+    # Ideal: Keep unchanged.
 
-    # ==================================================================
-    # SAFETY WATCHDOG
-    # ==================================================================
+    # ==============================================================
+    # CONTROL LOOP
+    # ==============================================================
 
-    safety_request_timeout: 0.20                     # Maximum age of TTC/safety brake request.
-                                                       # Lower = emergency request expires sooner if TTC node disappears.
-                                                       # Too low = dropped TTC packets could release emergency braking.
-                                                       # Higher = stale emergency braking remains longer.
-                                                       # Practical range: 0.05 to 0.50 seconds.
-                                                       # Recommended range: 0.10 to 0.30 seconds.
-                                                       # Ideal starting value: 0.20 seconds.
+    control_rate: 100.0
+    # Arbitration and watchdog evaluation frequency.
+    # Units: Hz.
+    # Lower: Less CPU usage but slower response.
+    # Higher: Faster evaluation but more CPU usage.
+    # Practical range: 20.0 to 200.0 Hz.
+    # Recommended range: 50.0 to 100.0 Hz.
+    # Ideal starting value: 100.0 Hz.
 
-    # ==================================================================
-    # GLOBAL DECELERATION LIMIT
-    # ==================================================================
+    # ==============================================================
+    # GLOBAL CURRENT LIMIT
+    # ==============================================================
 
-    maximum_brake_request: 30.0 #5.0                       # Absolute desired-deceleration clamp at arbitration layer.
-                                                       # Units: m/s^2.
-                                                       # Lower = globally limits braking aggressiveness.
-                                                       # Higher = permits stronger requested deceleration.
-                                                       # Practical development range: 1.0 to 8.0 m/s^2.
-                                                       # Current brake-controller max request: 5.0 m/s^2.
-                                                       # Ideal current value: 5.0 m/s^2.
+    maximum_brake_current: 60.0
+    # Global software ceiling, not a normal braking target.
+    # Units: Amperes.
+    # Lower: Restricts maximum available braking current.
+    # Higher: Allows stronger braking requests.
+    # Accepted configuration range: Greater than 0.0 to 60.0 A.
+    # Architectural ceiling: 60.0 A.
+    # Previously tested current: Approximately 30.0 A.
+    # Tune individual source nodes instead of this parameter.
+    # Hardware and battery limits must remain enforced separately.
 
-    # ==================================================================
-    # ZERO DEADBAND
-    # ==================================================================
+    zero_threshold: 0.01
+    # Requests below this value are treated as zero.
+    # Units: Amperes.
+    # Lower: More sensitive to small braking requests.
+    # Higher: Ignores more low-current requests.
+    # Practical range: 0.0 to 0.10 A.
+    # Ideal starting value: 0.01 A.
 
-    zero_threshold: 0.01                             # Requests smaller than this become exactly zero.
-                                                       # Units: m/s^2.
-                                                       # Lower = preserves tiny requests.
-                                                       # Higher = suppresses more low-level request noise.
-                                                       # Practical range: 0.001 to 0.10 m/s^2.
-                                                       # Recommended range: 0.005 to 0.02 m/s^2.
-                                                       # Ideal starting value: 0.01 m/s^2.
+    # ==============================================================
+    # REQUEST WATCHDOGS
+    # ==============================================================
+
+    controller_timeout: 0.20
+    # Maximum age of brake_controller current messages.
+    # Units: Seconds.
+    # Lower: Detects controller failure sooner.
+    # Higher: Allows greater communication jitter.
+    # Practical range: 0.05 to 0.30 seconds.
+    # Ideal starting value: 0.10 at 100 Hz.
+
+    manual_timeout: 0.15
+    # Maximum age of manual current messages.
+    # Units: Seconds.
+    # Lower: Faster detection of manual source failure.
+    # Higher: More tolerant of communication delays.
+    # Practical range: 0.05 to 0.30 seconds.
+    # Ideal starting value: 0.15 seconds.
+
+    deadman_timeout: 0.15
+    # Maximum age of deadman braking messages.
+    # Units: Seconds.
+    # Lower: Faster detection of safety node failure.
+    # Higher: More time before a missing source faults.
+    # Practical range: 0.05 to 0.30 seconds.
+    # Ideal starting value: 0.15 seconds.
+
+    ttc_timeout: 0.15
+    # Maximum age of TTC current messages.
+    # Units: Seconds.
+    # Lower: Faster detection of TTC failure.
+    # Higher: More tolerant of sensor and processing delays.
+    # Practical range: 0.05 to 0.50 seconds.
+    # Ideal starting value: 0.15 seconds.
+    # Final value depends on the TTC heartbeat frequency.
+
+    # ==============================================================
+    # REQUIRED BRAKING SOURCES
+    # ==============================================================
+
+    require_controller: true
+    # Requires continuous brake_controller messages.
+    # Range: false or true.
+    # Ideal: true in the complete architecture.
+
+    require_manual: true
+    # Requires continuous manual braking messages.
+    # Range: false or true.
+    # Ideal: true when joystick safety is installed.
+    # Use false only for isolated development testing.
+
+    require_deadman: true
+    # Requires continuous deadman safety messages.
+    # Range: false or true.
+    # Ideal: true during physical vehicle operation.
+    # Use false only for isolated development testing.
+
+    require_ttc: true
+    # Continuous TTC heartbeat requirement (boolean, true or false).
+    # Recommended starting value: true. Autonomous bringup enforces true.
+    # Set false only for isolated development or explicit manual testing.
